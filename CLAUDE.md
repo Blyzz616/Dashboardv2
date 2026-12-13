@@ -5,7 +5,7 @@
 ## Layout
 Paths mirror the server:
 - `var/www/html/` → `/var/www/html` (Apache docroot, PHP; `index.php` is the DirectoryIndex)
-- `usr/local/bin/dashboard/` → `/usr/local/bin/dashboard` (backend; root cron runs `call.sh`, `yr.sh`, `db_write.sh` every 5 min)
+- `usr/local/bin/dashboard/` → `/usr/local/bin/dashboard` (backend; root cron runs `call.sh`, `yr.sh` every 5 min)
 
 Runtime output (`json/`, `current/`, `48h/`, `daily/`, generated `img/*.svg`) is gitignored. Do not commit it.
 

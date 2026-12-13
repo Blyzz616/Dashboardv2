@@ -1,4 +1,6 @@
 #!/bin/bash
+# HISTORICAL: executed 2026-12-13 10:20. References db_write.sh/database.php, which were
+# removed later (remove-dead-db). Do not re-run.
 # Deploy Blyzz616/Dashboardv2@sync-live to the dashboard. PREPARED, NOT EXECUTED.
 # Run ON the dashboard as jim:  sudo bash deploy-sync-live.sh /path/to/Dashboardv2-checkout /path/to/live.sha256
 # Secrets are extracted from the CURRENT live files on the server; they never leave the box.
