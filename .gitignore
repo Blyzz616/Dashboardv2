@@ -34,3 +34,6 @@ var/www/html/index.html
 
 # Deploy-time checksums of live files (derived from secrets)
 deploy/*.sha256
+
+# Screenshot output (~/bin/shot) - runtime, never commit
+var/www/html/shots/

@@ -6,8 +6,9 @@
 Paths mirror the server:
 - `var/www/html/` → `/var/www/html` (Apache docroot, PHP; `index.php` is the DirectoryIndex)
 - `usr/local/bin/dashboard/` → `/usr/local/bin/dashboard` (backend; root cron runs `call.sh`, `yr.sh` every 5 min)
+- `home/jim/bin/shot` → `~/bin/shot` on the dashboard (screenshot tool). `etc/apache2/conf-available/` → Apache snippets.
 
-Runtime output (`json/`, `current/`, `48h/`, `daily/`, generated `img/*.svg`) is gitignored. Do not commit it.
+Runtime output (`json/`, `current/`, `48h/`, `daily/`, generated `img/*.svg`, `shots/`) is gitignored. Do not commit it.
 
 ## Hard rules
 1. **Never commit secrets.** API keys, DB credentials, tokens, exact lat/long, internal hostnames/IPs go in
@@ -21,3 +22,20 @@ Runtime output (`json/`, `current/`, `48h/`, `daily/`, generated `img/*.svg`) is
 4. **Screenshots for every visual change.** Capture the real display (not a desktop browser approximation)
    before and after; attach both to the commit/PR.
 5. **Do not push, rewrite history, or rotate/touch secrets without explicit approval from the owner.**
+
+## Screenshot procedure (every visual change)
+Tool: `~/bin/shot <label>` on the dashboard, run as jim over SSH (`ssh jim@dashboard.blyzz.com '~/bin/shot <label>'`).
+It grabs the live X11 root window of the seat0 session (the image actually sent to HDMI-1, 1360x768), not a
+headless render. It refuses blank or wrong-size captures and prints the shot URL. Output goes to
+`http://dashboard.blyzz.com/shots/` (`latest.png`, `index.json`; 200 kept).
+
+1. `shot <name>-before`. Look at it and confirm it shows the dashboard, not a lock screen or a dialog.
+2. Make the change (backup → commit → deploy, per the rules above).
+3. Wait for the display to re-render the change. A reload alone is not enough: the page polls on timers (data every
+   5 min, forecast image refresh), so wait until the changed element has visibly updated. If the change needs a
+   page reload, trigger it explicitly (for example `DISPLAY=:1 xdotool key F5` with the session's XAUTHORITY) and wait ~10 s.
+4. `shot <name>-after` and look at it.
+5. Report both URLs (before + after) in the commit message / PR / report. Use the same `<name>` for both.
+
+Notes: the clock means no two shots are pixel-identical, so compare the changed region only. Don't run
+`shot` in a tight loop. It is for evidence, not monitoring.

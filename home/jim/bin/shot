@@ -1,0 +1,104 @@
+#!/bin/bash
+# shot <label>: capture the dashboard's REAL screen (the live X11 root window on seat0)
+# and publish it under /var/www/html/shots/.
+#
+#   shots/<YYYYmmdd-HHMMSS>-<label>.png   full-res PNG
+#   shots/latest.png                      copy of the newest shot
+#   shots/index.json                      newest first, last 50
+#   keeps at most 200 timestamped shots
+#
+# Source of truth: Blyzz616/Dashboardv2 home/jim/bin/shot -> deploy to ~/bin/shot on the dashboard.
+# Env overrides: SHOT_DIR, SHOT_DISPLAY, SHOT_XAUTH, SHOT_URL_BASE
+set -euo pipefail
+
+label=${1:-}
+[[ $label =~ ^[A-Za-z0-9._-]{1,60}$ ]] || { echo "usage: shot <label>   (label: [A-Za-z0-9._-], max 60)" >&2; exit 2; }
+
+DIR=${SHOT_DIR:-/var/www/html/shots}
+URL_BASE=${SHOT_URL_BASE:-http://dashboard.blyzz.com/shots}
+KEEP=200; INDEX_N=50
+
+# The display and auth file of the logged-in seat0 Xorg (gdm launches it with -auth <file>)
+DISP=${SHOT_DISPLAY:-:1}
+XAUTH=${SHOT_XAUTH:-$(ps -u "$(id -u)" -o args= | sed -nE 's/^.*\/Xorg .*-auth ([^ ]+).*$/\1/p' | head -1)}
+[[ -n $XAUTH && -r $XAUTH ]] || { echo "shot: cannot find a readable Xauthority for the seat0 session" >&2; exit 1; }
+export DISPLAY=$DISP XAUTHORITY=$XAUTH
+
+[[ -d $DIR && -w $DIR ]] || { echo "shot: $DIR missing or not writable" >&2; exit 1; }
+exec 9>"$DIR/.lock"; flock -w 30 9 || { echo "shot: lock busy" >&2; exit 1; }
+
+ts=$(date +%Y%m%d-%H%M%S)
+name="$ts-$label.png"
+tmp=$(mktemp "$DIR/.shot.XXXXXX")
+trap 'rm -f "$tmp" "$tmp.xwd" "$tmp.png"' EXIT
+
+# Grab the root window of the live X server, i.e. exactly what the X server sends to the outputs.
+xwd -root -silent > "$tmp.xwd"
+# Screen size per xrandr, used to check the capture is the full output
+screen=$(xrandr --current | sed -nE 's/^Screen 0:.* current ([0-9]+) x ([0-9]+),.*/\1x\2/p')
+
+# XWD -> PNG (stdlib only) and pixel stats; exits non-zero if blank or wrong size.
+python3 -I - "$tmp.xwd" "$tmp.png" "$screen" <<'PY'
+import sys, struct, zlib, statistics
+src, dst, screen = sys.argv[1], sys.argv[2], sys.argv[3]
+b = open(src, 'rb').read()
+h = struct.unpack('>25I', b[:100])
+(hdr, ver, fmt, depth, w, ht, xoff, border, bunit, bbo, bpad, bpp, bpl, vclass,
+ rmask, gmask, bmask, bprgb, cmap_n, ncolors) = h[:20]
+if ver != 7 or fmt != 2 or bpp != 32:
+    sys.exit(f"unsupported XWD (version {ver}, format {fmt}, {bpp} bpp)")
+off = hdr + ncolors * 12
+img = b[off:off + bpl * ht]
+if len(img) < bpl * ht:
+    sys.exit("truncated XWD")
+def idx(mask):            # byte position of a channel inside a 32-bit pixel
+    s = (mask & -mask).bit_length() - 1
+    return s // 8 if border == 0 else 3 - s // 8
+ri, gi, bi = idx(rmask), idx(gmask), idx(bmask)
+raw = bytearray()
+for y in range(ht):
+    row = img[y * bpl: y * bpl + w * 4]
+    out = bytearray(w * 3)
+    out[0::3] = row[ri::4]; out[1::3] = row[gi::4]; out[2::3] = row[bi::4]
+    raw += b'\x00' + out
+def chunk(t, d): return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+png = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, ht, 8, 2, 0, 0, 0))
+       + chunk(b'IDAT', zlib.compress(bytes(raw), 6)) + chunk(b'IEND', b''))
+open(dst, 'wb').write(png)
+# stats over a pixel sample (every 7th pixel)
+px = [tuple(raw[1 + y * (w * 3 + 1) + x * 3: 1 + y * (w * 3 + 1) + x * 3 + 3])
+      for y in range(0, ht, 3) for x in range(0, w, 7)]
+lum = [0.2126 * r + 0.7152 * g + 0.0722 * b_ for r, g, b_ in px]
+mean, sd, uniq = statistics.fmean(lum), statistics.pstdev(lum), len(set(px))
+print(f"{w}x{ht} mean_luma={mean:.1f} stddev={sd:.1f} distinct_colors(sampled)={uniq}")
+if screen and screen != f"{w}x{ht}":
+    sys.exit(f"capture {w}x{ht} != screen {screen}")
+if sd < 2 or uniq < 16:
+    sys.exit("capture looks blank (flat image)")
+PY
+
+install -m 644 "$tmp.png" "$DIR/$name"
+cp "$DIR/$name" "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$DIR/latest.png"
+
+# prune: keep newest $KEEP timestamped shots
+ls -1 "$DIR" | grep -E '^[0-9]{8}-[0-9]{6}-.+\.png$' | sort -r | tail -n +$((KEEP + 1)) | while read -r f; do rm -f "$DIR/$f"; done
+
+# index.json: newest first, last $INDEX_N
+python3 -I - "$DIR" "$INDEX_N" "$URL_BASE" <<'PY'
+import sys, os, re, json, struct, datetime
+d, n, base = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+rx = re.compile(r'^(\d{8})-(\d{6})-(.+)\.png$')
+items = []
+for f in sorted((f for f in os.listdir(d) if rx.match(f)), reverse=True)[:n]:
+    dt, tm, lab = rx.match(f).groups()
+    with open(os.path.join(d, f), 'rb') as fh:
+        w, h = struct.unpack('>II', fh.read(24)[16:24])
+    items.append({"file": f, "url": f"{base}/{f}", "label": lab,
+                  "time": datetime.datetime.strptime(dt + tm, "%Y%m%d%H%M%S").isoformat(),
+                  "width": w, "height": h})
+tmp = os.path.join(d, ".index.json.tmp")
+with open(tmp, "w") as fh: json.dump(items, fh, indent=1)
+os.chmod(tmp, 0o644); os.replace(tmp, os.path.join(d, "index.json"))
+PY
+
+echo "$URL_BASE/$name"
