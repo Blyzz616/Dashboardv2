@@ -31,3 +31,6 @@ var/www/html/img/yr.svg
 *~
 # Stock Apache "It works" page (DirectoryIndex prefers index.php)
 var/www/html/index.html
+
+# Deploy-time checksums of live files (derived from secrets)
+deploy/*.sha256
