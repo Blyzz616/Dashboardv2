@@ -1,4 +1,4 @@
-// Function to display alert div for 1 minute every hour
+// Function to display alert div for 1 minute every hour 
 function displayAlert(message) {
   const alertContainer = document.getElementById('alert-container');
   alertContainer.innerHTML = message;
@@ -11,9 +11,31 @@ function displayAlert(message) {
 
 function updateForecastImage() {
   const forecastImage = document.getElementById('forecast-image');
-  const newData = `../img/forecast.svg`; // Cache-busting by appending the current timestamp
-  forecastImage.setAttribute('data', newData);
+  const yrSvg = '../img/yr.svg';
+  const fallbackSvg = '../img/forecast.svg';
+
+  // Try to fetch yr.svg first
+  fetch(yrSvg, { method: 'HEAD' }) // HEAD is enough to check existence
+    .then(response => {
+      if (response.ok) {
+        // File exists, use it
+        forecastImage.setAttribute('data', yrSvg + `?t=${Date.now()}`); // cache-busting
+      } else {
+        // File does not exist, use fallback
+        forecastImage.setAttribute('data', fallbackSvg + `?t=${Date.now()}`);
+      }
+    })
+    .catch(() => {
+      // Network error or fetch failed, use fallback
+      forecastImage.setAttribute('data', fallbackSvg + `?t=${Date.now()}`);
+    });
 }
+
+//function updateForecastImage() {
+//  const forecastImage = document.getElementById('forecast-image');
+//  const newData = `../img/yr.svg`; // Cache-busting by appending the current timestamp
+//  forecastImage.setAttribute('data', newData);
+//}
 
 // Function to fetch alerts from server
 function fetchAlerts() {
@@ -312,7 +334,7 @@ function updateNightShade() {
   const now = new Date();
   const hour = now.getHours();
 
-  // Disable shade ONLY on Dec 31 between 21:00–23:59
+  // Disable shade ONLY on Dec 31 between 22:00–23:59
   const isDec31 = now.getMonth() === 11 && now.getDate() === 31;
   const isBlockedTime = isDec31 && hour >= 21;
 
@@ -334,7 +356,7 @@ function updateNightShade() {
 }
 
 function updateMoisture() {
-  fetch('../php/database.php')
+  fetch('../php/moisture.php')
     .then(res => res.json())
     .then(data => {
       const el = document.getElementById('lemon-moisture');

@@ -5,10 +5,12 @@ header('Cache-Control: no-cache');
 
 // Database
 // Connextion Details
-$servername = "";
-$username = "";
-$password = "";
-$dbname = "home";
+// Secrets live in config.local.php (NOT committed; see config.example.php)
+$cfg = require __DIR__ . '/config.local.php';
+$servername = $cfg['db_host'];
+$username = $cfg['db_user'];
+$password = $cfg['db_pass'];
+$dbname = $cfg['db_name'];
 
 $conn = mysqli_connect($servername, $username, $password, $dbname);
 if (!$conn) {

@@ -1,13 +1,11 @@
 #!/bin/bash
 
-#######################################
-#### REMEMBER TO ADD YOUR DETAILS! ####
-#######################################
-
-# OpenWeatherMap API credentials
-#LAT=""
-#LON=""
-#APP_ID=""
+# OpenWeatherMap API credentials: LAT, LON, APP_ID
+# Secrets/site settings live in config.local.sh (NOT committed; see config.example.sh)
+CONFIG="${DASHBOARD_CONFIG:-/usr/local/bin/dashboard/config.local.sh}"
+[[ -r "$CONFIG" ]] || { echo "missing $CONFIG" >&2; exit 1; }
+# shellcheck source=config.example.sh
+source "$CONFIG"
 EXCLUDE="minutely,timezone,timezone_offset"
 DATESTAMP=$(date +%s)
 FULL_TEMP="/tmp/full.json"
@@ -177,8 +175,29 @@ SNOW_MAX(){
   fi
 }
 
+GRAYLOG_WEATHER() {
+curl -s -X POST "$GRAYLOG_GELF_URL" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "version":"1.1",
+    "host":"weather-station",
+    "short_message":"Current weather data",
+    "timestamp":'$(date +%s).0',
+    "temperature":'"${CURRENT_TEMP:-0}"',
+    "humidity":'"${CURRENT_HUMIDITY:-0}"',
+    "wind_speed":'"${CURRENT_WINDSPD:-0}"',
+    "wind_deg":'"${CURRENT_WINDDEG:-0}"',
+    "clouds":'"${CURRENT_CLOUD:-0}"',
+    "rain":'"${CURRENT_RAIN:-0}"',
+    "snow":'"${CURRENT_SNOW:-0}"',
+    "_source":"weather_api",
+    "_category":"iot"
+  }'
+}
+
 SNOW_MAX
 RAIN_MAX
+GRAYLOG_WEATHER
 
 if [[ $(( MAX_RAIN + MAX_SNOW )) -gt 0 ]]; then
   if [[ "$MAX_RAIN" -gt "$MAX_SNOW" ]]; then

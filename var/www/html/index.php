@@ -82,43 +82,9 @@ if (strlen($moonPhaseDigits) === 1) {
 // Path to the moon phase image
 $moonPhaseImage = "img/moon/{$moonPhaseDigits}.png";
 
-// Database
-// Connextion Details
-$servername = "";
-$username = "";
-$password = "";
-$dbname = "home";
-
-// Create connection
-$conn = mysqli_connect($servername, $username, $password, $dbname);
-
-// Check connection
-if (!$conn) {
-  die("Connection failed: " . mysqli_connect_error());
-}
-
-// SQL query: most recent row within last 6 hours
-$sql = "SELECT id, timestamp, percent FROM citrine WHERE timestamp >= NOW() - INTERVAL 6 HOUR ORDER BY timestamp DESC LIMIT 1";
-
-$result = mysqli_query($conn, $sql);
-
-if ($result && mysqli_num_rows($result) === 1) {
-    $row = mysqli_fetch_assoc($result);
-    $percent = $row["percent"] . "%";
-    if ($row["percent"] > 60) {
-        $alertstyle = "high";
-    } elseif ($row["percent"] < 40) {
-        $alertstyle = "low";
-    } else {
-        $alertstyle = "goldilocks";
-   }
-} else {
-    $percent = "Check Sensor!";
-}
-
-// Close the connection
-mysqli_close($conn);
-
+// Moisture data is now fetched via AJAX from moisture.php
+$percent = "Loading...";
+$alertstyle = "goldilocks";
 
 // Output HTML content
 ?>
@@ -167,7 +133,7 @@ mysqli_close($conn);
                     <?php echo $percent; ?>
                   </span>
                 </td>
-                <td><span class="weathervane">c</span><br><span id="wind-speed" data-direction="<?php echo $wind_direction; ?>"><?php echo $wind_speed; ?></span> m/s</td>
+	        <td><span class="weathervane">c</span><br><span id="wind-speed" data-direction="<?php echo $wind_direction; ?>"><?php echo $wind_speed; ?></span> m/s</td>
               <tr/>
             </table>
           </div>
@@ -177,7 +143,7 @@ mysqli_close($conn);
       <!-- Right column for forecast -->
       <div class="right-column">
         <div class="forecast-container">
-          <object id="forecast-image" type="image/svg+xml" data="../img/forecast.svg" width="100%" height="auto"></object>
+          <object id="forecast-image" type="image/svg+xml" data="../img/yr.svg" width="100%" height="auto"></object>
         </div>
       </div>
     </div>

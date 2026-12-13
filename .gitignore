@@ -1,1 +1,33 @@
+# ---- Secrets (never commit; templates are config.example.*) ----
 creds.txt
+config.local.php
+config.local.sh
+*.local.php
+*.local.sh
+.env
+.env.*
+
+# ---- Runtime output (written every 5 min by root cron: call.sh / yr.sh) ----
+var/www/html/json/*
+var/www/html/current/*
+var/www/html/48h/*
+var/www/html/daily/*
+!var/www/html/json/.gitkeep
+!var/www/html/current/.gitkeep
+!var/www/html/48h/.gitkeep
+!var/www/html/daily/.gitkeep
+# img/ is mostly static (moon/, weather/icon/); only these SVGs are generated
+var/www/html/img/forecast.svg
+var/www/html/img/metrogram.svg
+var/www/html/img/metrogram.final.svg
+var/www/html/img/yr.svg
+
+# ---- Local cruft on the server ----
+*_orig
+*.w
+*.w-*
+*.bak
+*.swp
+*~
+# Stock Apache "It works" page (DirectoryIndex prefers index.php)
+var/www/html/index.html

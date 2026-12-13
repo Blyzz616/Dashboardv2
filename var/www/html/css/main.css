@@ -98,7 +98,6 @@ body {
 }
 
 .right-column {
-  width: 50%;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -376,11 +375,11 @@ body {
 }
 
 #sunrise-time {
-  font-size: 2.2em;
+  font-size: 2.2em;  
 }
 
 #sunset-time {
-  font-size: 2.2em;
+  font-size: 2.2em;  
 }
 
 #sun {
