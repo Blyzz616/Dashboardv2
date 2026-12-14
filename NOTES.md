@@ -140,3 +140,17 @@ CPU (total, % of one core): no flare 145.2 / 138.9 / 135.1; unmasked -3 141.2, -
 -> no measurable cost.
 Data fix: currently.json (call.sh) has a top-level `icon` and `weather` = description; flare.js read `weather.icon`,
 so rain/snow from the icon never fired. Now reads `icon`, and also the description (rain|drizzle|shower|thunder, snow|sleet).
+
+## Kiosk mode (branch `kiosk`, deploy/kiosk.sh)
+- 2026-12-14 08:09 the box rebooted and sat at the GDM greeter: there was no auto-login and the kiosk session had
+  always been started by hand. kiosk.sh adds GDM auto-login (jim), `~/bin/dashboard-kiosk` (Firefox `--kiosk`,
+  restarted if it exits; escape: `touch ~/.config/dashboard-kiosk.off`) and a profile `user.js`.
+- Display number: gdm starts Xorg with `-displayfd`, so the number is not in its args. It was `:1` after the manual
+  login (greeter on :0) and is `:0` with auto-login. `shot` now finds it (Xorg args → Xorg's X socket → gnome-shell
+  env); `eval "$(~/bin/shot --env)"` exports DISPLAY/XAUTHORITY for xdotool.
+- Login keyring with auto-login: PAM can't unlock `login.keyring` (it has jim's password; re-keyed 2026-12-13).
+  Checked 2026-12-14: nothing in the session asks for it. NM Wi-Fi profiles are system-wide (psk-flags 0, no
+  per-user permissions) and the active link is wired; no GNOME Online Accounts; Evolution has no accounts;
+  remote desktop off; Firefox uses its own store. Only a manually started Brave or the keyring SSH agent would
+  prompt. If a prompt ever shows up on the screen: disable whatever asks, or (last resort) give the login keyring an
+  empty password (secrets then unencrypted at rest).

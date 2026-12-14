@@ -1,0 +1,32 @@
+#!/bin/bash
+# Dashboard kiosk launcher. Started by ~/.config/autostart/dashboard-kiosk.desktop in jim's (auto-login) session.
+# Keeps the screen on and free of lock/notification popups, then runs Firefox in --kiosk mode on the dashboard
+# and restarts it if it exits. Escape hatch: touch ~/.config/dashboard-kiosk.off (then Alt+F4 / pkill firefox).
+URL=${DASHBOARD_URL:-http://127.0.0.1/}
+OFF=$HOME/.config/dashboard-kiosk.off
+log() { logger -t dashboard-kiosk "$*"; }
+
+# GNOME: never blank, dim, lock or show notification banners over the dashboard (night dimming is the page's shade)
+gsettings set org.gnome.desktop.session idle-delay 0
+gsettings set org.gnome.desktop.screensaver idle-activation-enabled false
+gsettings set org.gnome.desktop.screensaver lock-enabled false
+gsettings set org.gnome.settings-daemon.plugins.power idle-dim false
+gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type 'nothing'
+gsettings set org.gnome.desktop.notifications show-banners false
+xset s off s noblank -dpms 2>/dev/null
+
+# Wait (up to 2 min) for Apache so Firefox doesn't open on an error page
+for _ in $(seq 60); do curl -fsS -o /dev/null --max-time 2 "$URL" && break; sleep 2; done
+
+fails=0
+while [[ ! -e $OFF ]]; do
+  start=$(date +%s)
+  log "starting firefox --kiosk $URL"
+  /usr/bin/firefox --kiosk "$URL"
+  rc=$?; ran=$(( $(date +%s) - start ))
+  log "firefox exited rc=$rc after ${ran}s"
+  # crash loop guard: quick exits back off up to 5 min
+  if (( ran < 60 )); then fails=$((fails + 1)); else fails=0; fi
+  sleep $(( fails > 5 ? 300 : 5 ))
+done
+log "kiosk off ($OFF exists)"
