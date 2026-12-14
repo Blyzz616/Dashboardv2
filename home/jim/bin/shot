@@ -9,20 +9,33 @@
 #
 # Source of truth: Blyzz616/Dashboardv2 home/jim/bin/shot -> deploy to ~/bin/shot on the dashboard.
 # Env overrides: SHOT_DIR, SHOT_DISPLAY, SHOT_XAUTH, SHOT_URL_BASE
+#        shot --env   prints "export DISPLAY=... XAUTHORITY=..." for other X tools: eval "$(~/bin/shot --env)"
 set -euo pipefail
 
+# The display and auth file of this user's seat0 Xorg. gdm runs it as the user with "-auth <file>" and usually
+# "-displayfd N", so the display number is normally NOT in its args (it was :1 after a manual login, :0 with
+# auto-login): take it from the args if present, else from the X socket the Xorg process listens on, else from
+# gnome-shell's environment.
+XPID=$(pgrep -u "$(id -u)" -x Xorg | head -1 || true)
+XARGS=$([[ -n $XPID ]] && tr '\0' ' ' < "/proc/$XPID/cmdline" || true)
+XAUTH=${SHOT_XAUTH:-$(sed -nE 's/.* -auth ([^ ]+).*/\1/p' <<<"$XARGS")}
+DISP=${SHOT_DISPLAY:-$(grep -oE '(^| ):[0-9]+( |$)' <<<"$XARGS" | tr -d ' ' | head -1 || true)}
+[[ -z $DISP && -n $XPID ]] && DISP=$(ss -xlpn 2>/dev/null | grep -F "pid=$XPID," | grep -oE '/tmp/\.X11-unix/X[0-9]+' | head -1 | sed 's#.*/X#:#' || true)
+if [[ -z $DISP ]]; then
+  GS=$(pgrep -u "$(id -u)" -x gnome-shell | head -1 || true)
+  [[ -n $GS ]] && DISP=$(tr '\0' '\n' < "/proc/$GS/environ" | sed -n 's/^DISPLAY=//p' | head -1)
+fi
+[[ -n $DISP ]] || { echo "shot: cannot find the seat0 X display (no Xorg session for $(id -un)? set SHOT_DISPLAY)" >&2; exit 1; }
+[[ -n $XAUTH && -r $XAUTH ]] || { echo "shot: cannot find a readable Xauthority for the seat0 session" >&2; exit 1; }
+export DISPLAY=$DISP XAUTHORITY=$XAUTH
+if [[ ${1:-} == --env ]]; then printf 'export DISPLAY=%q XAUTHORITY=%q\n' "$DISP" "$XAUTH"; exit 0; fi
+
 label=${1:-}
-[[ $label =~ ^[A-Za-z0-9._-]{1,60}$ ]] || { echo "usage: shot <label>   (label: [A-Za-z0-9._-], max 60)" >&2; exit 2; }
+[[ $label =~ ^[A-Za-z0-9._-]{1,60}$ ]] || { echo "usage: shot <label> | shot --env   (label: [A-Za-z0-9._-], max 60)" >&2; exit 2; }
 
 DIR=${SHOT_DIR:-/var/www/html/shots}
 URL_BASE=${SHOT_URL_BASE:-https://dashboard.blyzz.com/shots}
 KEEP=200; INDEX_N=50
-
-# The display and auth file of the logged-in seat0 Xorg (gdm launches it with -auth <file>)
-DISP=${SHOT_DISPLAY:-:1}
-XAUTH=${SHOT_XAUTH:-$(ps -u "$(id -u)" -o args= | sed -nE 's/^.*\/Xorg .*-auth ([^ ]+).*$/\1/p' | head -1)}
-[[ -n $XAUTH && -r $XAUTH ]] || { echo "shot: cannot find a readable Xauthority for the seat0 session" >&2; exit 1; }
-export DISPLAY=$DISP XAUTHORITY=$XAUTH
 
 [[ -d $DIR && -w $DIR ]] || { echo "shot: $DIR missing or not writable" >&2; exit 1; }
 exec 9>"$DIR/.lock"; flock -w 30 9 || { echo "shot: lock busy" >&2; exit 1; }

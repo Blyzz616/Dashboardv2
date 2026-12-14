@@ -7,6 +7,7 @@ BK=${1:?backup dir}
 [[ $EUID -eq 0 ]] || { echo "run with sudo"; exit 1; }
 [[ -f $BK/custom.conf && -f $BK/profile.txt ]] || { echo "missing backup files in $BK"; exit 1; }
 H=/home/jim; PROF=$(cat "$BK/profile.txt")
+[[ -f $BK/shot ]] && install -o jim -g jim -m 755 "$BK/shot" "$H/bin/shot"
 install -o root -g root -m 644 "$BK/custom.conf" /etc/pop-os/gdm3/custom.conf
 for f in "$H/bin/dashboard-kiosk" "$H/.config/autostart/dashboard-kiosk.desktop" "$H/.mozilla/firefox/$PROF/user.js"; do
   b="$BK/$(basename "$f")"

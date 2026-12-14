@@ -1,10 +1,11 @@
 #!/bin/bash
 # True kiosk mode: GDM auto-login for jim + Firefox --kiosk autostart (restarted if it exits) + no lock/blank/banners.
+# Also installs ~/bin/shot that finds the X display itself (auto-login puts the session on :0, not :1).
 # Run ON the dashboard: sudo bash kiosk.sh
 # Restarts gdm3 to log in right away ONLY if nobody is logged in on the screen (login greeter showing).
 # Rollback: sudo bash <repo>/deploy/rollback-kiosk.sh /home/jim/backups/kiosk-<TS>
 set -uo pipefail
-SRC=$(cd "$(dirname "$0")/.." && pwd)
+SRC=$(cd "$(dirname "$0")/.." && pwd); BASE=58e7b1e      # live ~/bin/shot must equal BASE's
 TS=$(date +%Y%m%d-%H%M%S); BK=/home/jim/backups/kiosk-$TS; T0=$(date +%s)
 GDM=$(readlink -f /etc/gdm3/custom.conf)                       # Pop!_OS: -> /etc/pop-os/gdm3/custom.conf (conffile)
 GDM_PRISTINE=4b4ee4a822a0dfb5f55d8f543b9989bb                   # pop-default-settings' shipped md5 (= live before this)
@@ -25,10 +26,15 @@ for pair in "home/jim/bin/dashboard-kiosk:$H/bin/dashboard-kiosk" \
   [[ ! -e $d ]] || cmp -s "$SRC/$s" "$d" || die "$d exists and differs from the repo; not overwriting"
 done
 bash -n "$SRC/home/jim/bin/dashboard-kiosk" || die "launcher syntax"
+bash -n "$SRC/home/jim/bin/shot" || die "shot syntax"
+OWNER=$(stat -c %U "$SRC"); REF=$(mktemp -d); trap 'rm -rf "$REF"' EXIT
+runuser -u "$OWNER" -- git -C "$SRC" show "$BASE:home/jim/bin/shot" > "$REF/shot" 2> "$REF/err" || die "git show failed (not drift): $(head -2 "$REF/err")"
+cmp -s "$REF/shot" "$H/bin/shot" || cmp -s "$SRC/home/jim/bin/shot" "$H/bin/shot" || die "live ~/bin/shot differs from $BASE (drift); nothing changed"
 
 # --- backup ---
 install -d -m 700 -o jim -g jim "$BK"
 cp -a "$GDM" "$BK/custom.conf"
+cp -a "$H/bin/shot" "$BK/shot"
 for f in "$H/bin/dashboard-kiosk" "$H/.config/autostart/dashboard-kiosk.desktop" "$FFDIR/$PROF/user.js"; do
   [[ -e $f ]] && cp -a "$f" "$BK/" || echo "$f" >> "$BK/absent-before.txt"
 done
@@ -38,6 +44,7 @@ echo "backup: $BK"
 # --- install ---
 install -o root -g root -m 644 "$SRC/etc/pop-os/gdm3/custom.conf" "$GDM"
 install -o jim -g jim -m 755 "$SRC/home/jim/bin/dashboard-kiosk" "$H/bin/dashboard-kiosk"
+install -o jim -g jim -m 755 "$SRC/home/jim/bin/shot" "$H/bin/shot"
 install -d -o jim -g jim -m 755 "$H/.config/autostart"
 install -o jim -g jim -m 644 "$SRC/home/jim/.config/autostart/dashboard-kiosk.desktop" "$H/.config/autostart/dashboard-kiosk.desktop"
 install -o jim -g jim -m 644 "$SRC/home/jim/kiosk/user.js" "$FFDIR/$PROF/user.js"
@@ -49,6 +56,7 @@ cmp -s "$SRC/etc/pop-os/gdm3/custom.conf" "$GDM" && ok "GDM config == repo" || b
 awk '/^\[daemon\]/{d=1;next} /^\[/{d=0} d&&/^AutomaticLoginEnable=true$/{a=1} d&&/^AutomaticLogin=jim$/{b=1} d&&/^WaylandEnable=false$/{w=1} END{exit !(a&&b&&w)}' "$GDM" \
   && ok "[daemon] AutomaticLoginEnable=true, AutomaticLogin=jim, WaylandEnable=false" || bad "GDM [daemon] keys"
 cmp -s "$SRC/home/jim/bin/dashboard-kiosk" "$H/bin/dashboard-kiosk" && ok "launcher installed" || bad "launcher"
+cmp -s "$SRC/home/jim/bin/shot" "$H/bin/shot" && ok "shot installed (display auto-detect)" || bad "shot"
 cmp -s "$SRC/home/jim/.config/autostart/dashboard-kiosk.desktop" "$H/.config/autostart/dashboard-kiosk.desktop" && ok "autostart entry installed" || bad "autostart"
 cmp -s "$SRC/home/jim/kiosk/user.js" "$FFDIR/$PROF/user.js" && ok "user.js in profile $PROF" || bad "user.js"
 command -v desktop-file-validate >/dev/null && { desktop-file-validate "$H/.config/autostart/dashboard-kiosk.desktop" && ok "desktop file valid" || bad "desktop file invalid"; }
@@ -70,6 +78,11 @@ if [[ $fail -eq 0 && ( -z $suser || $suser == gdm ) ]] && ! pgrep -u jim -x fire
     (( lt >= T0 )) && break; sleep 3
   done
   (( lt >= T0 )) && ok "dashboard page fetched by Firefox after the restart" || bad "no Firefox GET / in the access log since the restart"
+  sleep 10                                                  # let the page render before the evidence shot
+  env_line=$(runuser -u jim -- /home/jim/bin/shot --env 2>&1) && ok "shot finds the session: $env_line" || bad "shot --env: $env_line"
+  out=$(runuser -u jim -- /home/jim/bin/shot kiosk-after 2>&1) && ok "shot works after the restart: $(tail -1 <<<"$out")" || bad "shot failed: $(tail -2 <<<"$out" | tr '\n' ' ')"
+  # keyring: auto-login can't unlock the login keyring; nothing in the session should ask for it (see NOTES.md)
+  pgrep -u jim -f 'gcr-prompter|gnome-keyring-ask' >/dev/null && bad "a keyring prompt process is running" || ok "no keyring prompt process"
 else
   echo "note: '$suser' is logged in on seat0 (or a check failed); not restarting gdm3. Takes effect at the next boot."
 fi
