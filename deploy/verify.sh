@@ -10,12 +10,13 @@ timeout 20 bash $BIN/yr.sh; rc=$?; [[ $rc -eq 0 || $rc -eq 124 ]] && echo "yr.sh
 after=$(stat -c %Y $WEB/json/full.json)
 [[ $after -gt $before ]] && echo "json/ updated ($(date -d @$after))" || { echo "json/ NOT updated"; fail=1; }
 jq -e .current $WEB/json/full.json >/dev/null && echo "full.json valid" || fail=1
-for u in / /index.php /php/config.local.php; do
+for u in / /index.php; do
   code=$(curl -s -o /tmp/v.out -w '%{http_code}' "http://127.0.0.1$u")
   echo "$code $u  $(head -c 120 /tmp/v.out | tr '\n' ' ')"
   [[ $code == 200 ]] || fail=1
 done
-[[ ! -s /tmp/v.out ]] && echo "config.local.php serves empty body (good)" || { echo "config.local.php leaks output!"; fail=1; }
+c=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/php/config.local.php)
+[[ $c == 403 ]] && echo "config.local.php over HTTP -> 403 (dashboard-private.conf)" || { echo "config.local.php over HTTP -> $c (expected 403)"; fail=1; }
 echo "--- new Apache errors:"
 tail -n +$((START+1)) $ELOG | grep -iE 'php (fatal|parse|warning|notice)|error' | grep -v 'wind_direction' || echo "none (excluding pre-existing \$wind_direction warning)"
 tail -n +$((START+1)) $ELOG | grep -qiE 'php (fatal|parse)|config.local' && fail=1
