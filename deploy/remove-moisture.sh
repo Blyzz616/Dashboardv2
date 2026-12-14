@@ -9,8 +9,13 @@ die() { echo "ABORT: $*"; echo "RESULT: FAIL"; exit 1; }
 [[ $EUID -eq 0 ]] || die "run with sudo"
 
 # ---- 0. Drift check: live must equal the base branch before we change it ----
+REF=$(mktemp -d); trap 'rm -rf "$REF"' EXIT
 for f in index.php js/main.js css/main.css php/moisture.php; do
-  git -C "$SRC" show "$BASE:var/www/html/$f" | cmp -s - "$WEB/$f" || die "live $f differs from $BASE (drift); nothing changed"
+  # Run git as the checkout's owner: as root git may refuse jim's repo ("dubious ownership"), and on this
+  # git (2.34.1 Ubuntu backport) `-c safe.directory=` is ignored; SUDO_UID trust only covers plain `sudo`.
+  runuser -u "$(stat -c %U "$SRC")" -- git -C "$SRC" show "$BASE:var/www/html/$f" > "$REF/f" 2> "$REF/err" \
+    || die "git show $BASE:var/www/html/$f failed (not drift): $(head -2 "$REF/err")"
+  cmp -s "$REF/f" "$WEB/$f" || die "live $f differs from $BASE (drift); nothing changed"
 done
 grep -qE "^[[:space:]]*'esp32_ip'[[:space:]]*=>" "$CFG" || die "esp32_ip not found in $CFG"
 
