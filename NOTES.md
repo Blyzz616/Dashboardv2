@@ -154,3 +154,11 @@ so rain/snow from the icon never fired. Now reads `icon`, and also the descripti
   remote desktop off; Firefox uses its own store. Only a manually started Brave or the keyring SSH agent would
   prompt. If a prompt ever shows up on the screen: disable whatever asks, or (last resort) give the login keyring an
   empty password (secrets then unencrypted at rest).
+
+## Deploy-copy mix-up (2026-12-14)
+holiday-centre.sh ran at 13:13 (PASS) after the deploy copy had been switched to branch flare. It installed main.css from
+the working tree, so live main.css = flare 2f56011 = 58e7b1e + the flare rules. Those rules are inert until index.php
+has the flare elements (still 58e7b1e). The holiday-centre change itself is correct (after shot 20261214-131442).
+flare.sh's drift check (BASE 58e7b1e) aborted on it. Fix: flare.sh installs from the pinned TARGET 2f56011 and accepts
+live == BASE or == TARGET; rollback-flare.sh restores BASE by git show. New rule in CLAUDE.md: deploy scripts install
+from a pinned commit.
