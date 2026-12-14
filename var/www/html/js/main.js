@@ -373,6 +373,51 @@ function updateMoonPosition(moonrise, moonset) {
   moon.setAttribute('cy', y);
 }
 
+// ---- Moon (work item 3) ----
+// js/moon.js computes the moon's real altitude, its rise/set and illumination for this location (lat/lon from
+// json/full.json) and maps it onto the orrery arc. updateMoonPosition() above (OWM moonrise/moonset) is only
+// used if that fails.
+let moonCtx = null;   // { lat, lon, table }
+
+function updateMoonFallbackOWM() {
+  Promise.all([fetch('../current/moonup.txt').then(r => r.text()), fetch('../current/moondn.txt').then(r => r.text())])
+    .then(([up, dn]) => updateMoonPosition(new Date(parseInt(up, 10) * 1000), new Date(parseInt(dn, 10) * 1000)))
+    .catch(err => console.error('Moon fallback failed:', err));
+}
+
+function renderMoon() {
+  try {
+    if (!moonCtx || !window.DashMoon || !window.SunCalc) throw new Error('moon model unavailable');
+    const s = window.DashMoon.state(new Date(), moonCtx.lat, moonCtx.lon, moonCtx.table);
+    const moon = document.getElementById('moon');
+    moon.setAttribute('cx', s.arc.x.toFixed(1));
+    moon.setAttribute('cy', s.arc.y.toFixed(1));
+    if (s.image !== null) {
+      const img = document.getElementById('moon-phase-img');
+      const src = `img/moon/${String(s.image).padStart(2, '0')}.png`;
+      if (img && img.getAttribute('src') !== src) img.setAttribute('src', src);
+    }
+    window.dashMoonState = s;   // for debugging and for item 7 (waxing/waning arrow)
+  } catch (e) {
+    console.warn('Moon model failed, falling back to OWM rise/set:', e);
+    updateMoonFallbackOWM();
+  }
+}
+
+function initMoon() {
+  Promise.all([
+    fetch('../json/full.json').then(r => r.json()),
+    fetch('../img/moon/lit.json').then(r => r.json()).catch(() => null),
+  ])
+    .then(([full, table]) => {
+      if (typeof full.lat === 'number' && typeof full.lon === 'number') {
+        moonCtx = { lat: full.lat, lon: full.lon, table: table && Array.isArray(table.lit) && table.lit.length === 100 ? table : null };
+      }
+    })
+    .catch(err => console.warn('Moon init:', err))
+    .finally(() => { renderMoon(); setInterval(renderMoon, 60000); });
+}
+
 function fetchTemperatureAndUpdate() {
   fetch('../current/temp.txt')
     .then(response => {
@@ -443,30 +488,14 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('sunrise-time').textContent = sunriseLocalTime;
   document.getElementById('sunset-time').textContent = sunsetLocalTime;
 
-  // Fetch moonrise and moonset times from files
-  fetch('../current/moonup.txt')
-    .then(response => response.text())
-    .then(moonriseTimestamp => {
-      const moonriseDate = new Date(parseInt(moonriseTimestamp, 10) * 1000);
+  // Update sun position initially and every minute
+  updateSunPosition(sunriseTimestamp, sunsetTimestamp);
+  setInterval(() => {
+    updateSunPosition(sunriseTimestamp, sunsetTimestamp);
+  }, 60000); // Update sun position every minute
 
-      fetch('../current/moondn.txt')
-        .then(response => response.text())
-        .then(moonsetTimestamp => {
-          const moonsetDate = new Date(parseInt(moonsetTimestamp, 10) * 1000);
-
-          // Update sun position initially and every minute
-          updateSunPosition(sunriseTimestamp, sunsetTimestamp);
-          setInterval(() => {
-            updateSunPosition(sunriseTimestamp, sunsetTimestamp);
-          }, 60000); // Update sun position every minute
-
-          // Update moon position initially and every minute
-          updateMoonPosition(moonriseDate, moonsetDate);
-          setInterval(() => {
-            updateMoonPosition(moonriseDate, moonsetDate);
-          }, 60000); // Update moon position every minute
-        });
-    });
+  // Moon position + phase image, computed in the browser every minute (OWM rise/set only as fallback)
+  initMoon();
 
   // Fetch temperature initially and every 5 minutes
   fetchTemperatureAndUpdate();

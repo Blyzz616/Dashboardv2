@@ -64,23 +64,26 @@ function getUviClass($uvi) {
 
 $uvi_class = getUviClass($uvi);
 
-// Path to the moon phase file
-$moonPhaseFile = 'current/moon-phase.txt';
-
-// Read the moon phase value from the file
-$moonPhase = file_get_contents($moonPhaseFile);
-
-// Extract the digits after the period
-preg_match('/\.(\d{1,2})/', $moonPhase, $matches);
-$moonPhaseDigits = $matches[1];
-
-// Check if there is only one digit, and if so, add a "0" (i.e 90% would be: 0.9, becomes 9 becomes 90)
-if (strlen($moonPhaseDigits) === 1) {
-    $moonPhaseDigits .= '0';
+// Moon phase image for the first paint. js/moon.js replaces it with the computed one within a second.
+// img/moon/lit.json holds each image's measured lit fraction (tools/moon_images.py). Pick the image whose
+// lit area matches the illumination for OWM's phase (0 new, 0.25 first q, 0.5 full, 0.75 last q, 1 new).
+// Works for 0 and 1 (the old regex needed a decimal point).
+function moonImageIndex($phase, $litFile) {
+    $p = is_numeric($phase) ? fmod((float) $phase, 1.0) : 0.0;
+    if ($p < 0) $p += 1.0;
+    $t = json_decode((string) @file_get_contents($litFile), true);
+    if (!is_array($t) || count($t['lit'] ?? []) !== 100) return ((int) round($p * 100)) % 100;   // no table: by phase
+    $frac = (1 - cos(2 * M_PI * $p)) / 2;
+    $waxing = $p > 0 && $p < 0.5;
+    $best = 0;
+    for ($i = 0; $i < 100; $i++) {
+        if (!($i === 0 || $i === 50 || ($waxing ? $i < 50 : $i > 50))) continue;
+        if (abs($t['lit'][$i] - $frac) < abs($t['lit'][$best] - $frac)) $best = $i;
+    }
+    return $best;
 }
-
-// Path to the moon phase image
-$moonPhaseImage = "img/moon/{$moonPhaseDigits}.png";
+$moonPhaseImage = sprintf('img/moon/%02d.png',
+    moonImageIndex(trim((string) @file_get_contents('current/moon-phase.txt')), __DIR__ . '/img/moon/lit.json'));
 
 
 // Output HTML content
@@ -219,7 +222,7 @@ $moonPhaseImage = "img/moon/{$moonPhaseDigits}.png";
       </div>
       <div class="bottom-right">
         <div id="moon-phase">
-          <img src="<?php echo $moonPhaseImage; ?>" alt="Moon Phase">
+          <img id="moon-phase-img" src="<?php echo $moonPhaseImage; ?>" alt="Moon Phase">
         </div>
       </div>
     </div>
@@ -227,6 +230,8 @@ $moonPhaseImage = "img/moon/{$moonPhaseDigits}.png";
   <div id="alert-container" class="alert-container">
     <pre><?php echo $alert_message; ?></pre>
   </div>
+  <script src="js/vendor/suncalc.js?v=<?php echo @filemtime(__DIR__ . '/js/vendor/suncalc.js'); ?>"></script>
+  <script src="js/moon.js?v=<?php echo @filemtime(__DIR__ . '/js/moon.js'); ?>"></script>
   <script src="js/main.js?v=<?php echo @filemtime(__DIR__ . '/js/main.js'); ?>"></script>
 </body>
 </html>

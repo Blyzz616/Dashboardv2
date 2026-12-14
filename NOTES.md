@@ -24,6 +24,17 @@
 - **System timezone:** custom zone `America/Vancouver_PCT`, a fixed UTC-7 offset with abbreviation `PCT`
   (applied 2026-12-13, file at `/usr/share/zoneinfo/America/Vancouver_PCT`). All `date`, cron, PHP and log
   timestamps on the box use it, and there are no DST shifts.
+- **Moon (work item 3, branch `moon-position`):** position and phase are computed in the browser by `js/moon.js`
+  (Meeus main lunar terms + topocentric parallax + refraction; SunCalc 1.9.0 vendored in `js/vendor/`, BSD-2-Clause,
+  for illumination and as the coarse fallback). Location comes from `json/full.json`. Arc: east = left, height linear in
+  altitude, with this pass's maximum altitude at the top (below the horizon: depth linear, pass minimum at the bottom).
+  OWM moonrise/moonset (`current/moonup.txt`, `moondn.txt`) are only used if the model fails. The phase image is chosen by
+  measured lit area (`img/moon/lit.json`, made by `tools/moon_images.py`) to match the true illumination.
+  Check: `tools/moon_check.py --full-json <copy of full.json> --gjs-ssh dashboard` (30 days vs DE421; asserts
+  drawn-above iff alt>0 outside +-3 min of a crossing, image within 5 pts, correct side). 2026-12-13 result: alt
+  median 0.17 deg, rise/set max 3.0 min, image max 4.4 pts. All pass.
+  Before this: the old arc logic drew the moon below the horizon whenever moonset preceded moonrise on the same day
+  (about a third of the time). The images were picked by phase, but their lit area is ~linear in phase (up to 20 pts off).
 - Secrets are loaded from `usr/local/bin/dashboard/config.local.sh` and `var/www/html/php/config.local.php`
   (gitignored; templates committed as `config.example.*`).
 
