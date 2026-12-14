@@ -33,7 +33,10 @@ headless render. It refuses blank or wrong-size captures and prints the shot URL
 2. Make the change (backup → commit → deploy, per the rules above).
 3. Wait for the display to re-render the change. A reload alone is not enough: the page polls on timers (data every
    5 min, forecast image refresh), so wait until the changed element has visibly updated. If the change needs a
-   page reload, trigger it explicitly (for example `DISPLAY=:1 xdotool key F5` with the session's XAUTHORITY) and wait ~10 s.
+   page reload, trigger it explicitly and wait ~10 s. Use a cache-bypassing reload:
+   `DISPLAY=:1 XAUTHORITY=/run/user/1000/gdm/Xauthority xdotool search --name "Dashboard — Mozilla Firefox" windowactivate --sync key ctrl+shift+r`.
+   A plain F5 kept the old `main.js` on 2026-12-13. `index.php` now adds `?v=<mtime>` to `main.js`/`main.css`, but files
+   loaded by JS (SVGs, JSON) still rely on their own cache-busting. Confirm in the Apache access log that the new asset was fetched.
 4. `shot <name>-after` and look at it.
 5. Report both URLs (before + after) in the commit message / PR / report. Use the same `<name>` for both.
 

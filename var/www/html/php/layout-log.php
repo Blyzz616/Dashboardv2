@@ -27,10 +27,14 @@ if (is_array($in['svg'] ?? null)) {
         $svg[$k] = (is_string($v) && preg_match('/^[0-9.\s%a-z-]{1,40}$/i', $v)) ? $v : null;
     }
 }
-$flags = [];
-foreach (['wider_than_container', 'taller_than_row', 'overlaps_clock', 'off_screen'] as $k) {
-    $flags[$k] = (bool) (is_array($in['overflow'] ?? null) ? ($in['overflow'][$k] ?? false) : false);
+function flags($f) {
+    if (!is_array($f)) return null;
+    $o = [];
+    foreach (['wider_than_container', 'taller_than_row', 'overlaps_clock', 'off_screen'] as $k) $o[$k] = (bool) ($f[$k] ?? false);
+    return $o;
 }
+$box_flags     = flags($in['overflow'] ?? null) ?? [];
+$content_flags = flags($in['content_overflow'] ?? null);
 $src = (string) ($in['src'] ?? '');
 $rec = [
     'time'         => date('c'),
@@ -38,13 +42,15 @@ $rec = [
     'src'          => preg_match('#^(\.\./)?img/(yr|forecast)\.svg$#', $src) ? basename($src) : 'other',
     'viewport'     => ['w' => (int) ($vp['w'] ?? 0), 'h' => (int) ($vp['h'] ?? 0), 'dpr' => (float) ($vp['dpr'] ?? 0)],
     'object'       => box($in['object'] ?? null),
+    'content'      => box($in['content'] ?? null),
     'container'    => box($in['container'] ?? null),
     'column'       => box($in['column'] ?? null),
     'top_row'      => box($in['top_row'] ?? null),
     'clock'        => box($in['clock'] ?? null),
     'svg'          => $svg,
-    'overflow'     => $flags,
-    'any_overflow' => in_array(true, $flags, true),
+    'overflow'         => $box_flags,        // <object> box: informational (transparent padding)
+    'content_overflow' => $content_flags,    // drawn meteogram: null if it could not be measured
+    'any_overflow'     => is_array($content_flags) && in_array(true, $content_flags, true),
 ];
 $line = json_encode($rec, JSON_UNESCAPED_SLASHES) . "\n";
 $log  = LOG_DIR . '/layout.jsonl';

@@ -38,6 +38,9 @@
   4-decimal lat/lon in committed `json/full.json`. Treat both as burned.
 
 ## Open items
+- **REMINDER 2026-12-14 ~18:00 PCT: collect the 24 h meteogram overflow report** (work item 2b) from
+  `/var/lib/dashboard/layout.jsonl`. Use `content_overflow` (the drawn meteogram). The `overflow` box flags are always
+  true: the `<object>` is the SVG's intrinsic 782x391 and its lower 139 px is transparent padding over the clock row.
 - ~~Deploy prerequisite~~ (done 2026-12-13 10:20 via `deploy/deploy-sync-live.sh`): create `config.local.sh` and `php/config.local.php` on the server before deploying this
   branch. The scripts exit if their config is missing.
 - Rotate the OWM API key (precaution). **In progress:** new key created, waiting for OWM activation; then run

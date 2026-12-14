@@ -47,24 +47,36 @@ function reportForecastLayout(reason) {
   const c = rectOf(obj.closest('.forecast-container'));
   const row = rectOf(document.querySelector('.top-row'));
   const clock = rectOf(document.querySelector('.clock-container'));
-  let svg = null;
+  let svg = null, content = null;
   try {
     const root = obj.contentDocument && obj.contentDocument.documentElement;
-    if (root) svg = { width: root.getAttribute('width'), height: root.getAttribute('height'), viewBox: root.getAttribute('viewBox') };
-  } catch (e) { /* not loaded / not same-origin */ }
+    if (root) {
+      svg = { width: root.getAttribute('width'), height: root.getAttribute('height'), viewBox: root.getAttribute('viewBox') };
+      // Drawn content extents (user units) mapped to page px. The <object> box itself is always the SVG's
+      // intrinsic 782x391 and its lower part is transparent, so only the drawn content tells real overflow.
+      const bb = root.getBBox();
+      const vb = root.viewBox && root.viewBox.baseVal && root.viewBox.baseVal.width ? root.viewBox.baseVal : null;
+      const uw = vb ? vb.width : parseFloat(svg.width) || o.w, uh = vb ? vb.height : parseFloat(svg.height) || o.h;
+      const sx = o.w / uw, sy = o.h / uh, ox = vb ? vb.x : 0, oy = vb ? vb.y : 0;
+      content = { x: Math.round(o.x + (bb.x - ox) * sx), y: Math.round(o.y + (bb.y - oy) * sy),
+                  w: Math.round(bb.width * sx), h: Math.round(bb.height * sy) };
+    }
+  } catch (e) { /* not loaded yet / not same-origin */ }
   const vw = window.innerWidth, vh = window.innerHeight, tol = 1;
-  const overflow = {
-    wider_than_container: !!(c && o.w > c.w + tol),
-    taller_than_row: !!(row && o.y + o.h > row.y + row.h + tol),
-    overlaps_clock: !!(clock && o.y + o.h > clock.y + tol),
-    off_screen: o.x + o.w > vw + tol || o.y + o.h > vh + tol,
-  };
+  const flags = (b) => b ? {
+    wider_than_container: !!(c && b.x + b.w > c.x + c.w + tol),
+    taller_than_row: !!(row && b.y + b.h > row.y + row.h + tol),
+    overlaps_clock: !!(clock && b.y + b.h > clock.y + tol),
+    off_screen: b.x < -tol || b.y < -tol || b.x + b.w > vw + tol || b.y + b.h > vh + tol,
+  } : null;
   const rec = {
     reason, src: (obj.getAttribute('data') || '').replace(/\?.*$/, ''),
     viewport: { w: vw, h: vh, dpr: window.devicePixelRatio },
-    object: o, container: c, column: rectOf(obj.closest('.right-column')), top_row: row, clock, svg, overflow,
+    object: o, content, container: c, column: rectOf(obj.closest('.right-column')), top_row: row, clock, svg,
+    overflow: flags(o),                 // <object> box (always overflows: transparent padding, informational)
+    content_overflow: flags(content),   // drawn meteogram: this is the one that matters
   };
-  if (Object.values(overflow).some(Boolean)) console.warn('Meteogram overflow', rec);
+  if (rec.content_overflow && Object.values(rec.content_overflow).some(Boolean)) console.warn('Meteogram content overflow', rec);
   const body = JSON.stringify(rec);
   const sent = navigator.sendBeacon && navigator.sendBeacon('../php/layout-log.php', new Blob([body], { type: 'application/json' }));
   if (!sent) fetch('../php/layout-log.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }).catch(() => {});

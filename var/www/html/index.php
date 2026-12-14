@@ -91,7 +91,7 @@ $moonPhaseImage = "img/moon/{$moonPhaseDigits}.png";
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Dashboard</title>
-  <link rel="stylesheet" href="css/main.css">
+  <link rel="stylesheet" href="css/main.css?v=<?php echo @filemtime(__DIR__ . '/css/main.css'); ?>"><!-- ?v= busts the kiosk cache on deploy -->
   <link rel="icon" type="image/x-icon" href="img/favicon.ico">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="refresh" content="21600"> <!-- 6 hours in seconds -->
@@ -227,6 +227,6 @@ $moonPhaseImage = "img/moon/{$moonPhaseDigits}.png";
   <div id="alert-container" class="alert-container">
     <pre><?php echo $alert_message; ?></pre>
   </div>
-  <script src="js/main.js"></script>
+  <script src="js/main.js?v=<?php echo @filemtime(__DIR__ . '/js/main.js'); ?>"></script>
 </body>
 </html>
