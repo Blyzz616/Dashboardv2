@@ -3,7 +3,7 @@
 # for main.js/main.css.  Run ON the dashboard:  sudo bash meteogram-content.sh
 # Rollback: sudo bash rollback-meteogram-content.sh /home/jim/backups/meteogram-content-<TS>
 set -uo pipefail
-SRC=$(cd "$(dirname "$0")/.." && pwd); BASE=meteogram
+SRC=$(cd "$(dirname "$0")/.." && pwd); BASE=717079b   # commit currently deployed (meteogram.sh); not the branch, which has moved on
 WEB=/var/www/html; TS=$(date +%Y%m%d-%H%M%S); BK=/home/jim/backups/meteogram-content-$TS
 FILES=(var/www/html/index.php var/www/html/js/main.js var/www/html/php/layout-log.php)
 die() { echo "ABORT: $*"; echo "RESULT: FAIL"; exit 1; }
