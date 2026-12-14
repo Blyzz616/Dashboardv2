@@ -101,7 +101,7 @@ $moonPhaseImage = sprintf('img/moon/%02d.png',
   <meta http-equiv="refresh" content="21600"> <!-- 6 hours in seconds -->
 </head>
 <body>
-  <canvas id="flare-frost" class="flare-layer" aria-hidden="true"></canvas>
+  <div id="flare-frost" class="flare-layer flare-frost" aria-hidden="true"></div>
   <canvas id="flare-fx" class="flare-layer" aria-hidden="true"></canvas>
   <div class="shade"></div>
   <div class="dashboard">

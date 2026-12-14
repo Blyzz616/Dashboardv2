@@ -1,14 +1,16 @@
 /*
  * Weather flare (work item 9): subtle frost / rain / snow / leaves drawn on canvases BEHIND all content.
  *
- * - #flare-frost: static frost band at the screen edges, drawn once per data change (no animation loop).
+ * - #flare-frost: static frost image at the screen edges (img/flare/frost.png, 1360x768, transparent centre). Only its
+ *   opacity changes, from the temperature: 0 above 0 C, 0.15 at 0 C up to 0.5 at -10 C, faded over FROST_FADE_S.
  * - #flare-fx:    rain / snow / leaves, timer-paced (default 24 fps), half resolution, scaled up by CSS.
  * - No loop at all when nothing animated is active, when the page is hidden, or while the night shade is on.
  * - Off switches: php/flare.local.json ("enabled": false, re-read every 5 min) and ?flare=off.
  * - Self-throttle: if frames run long or late, halve the frame rate; below 6 fps switch the animation off.
  *
  * Test mode (prototype / measurements): ?flare=test&effect=rain|snow|leaves|frost|all&fps=24&res=0.5&intensity=1
- * forces the effect(s) at the given intensity and ignores the weather data.
+ * forces the effect(s) at the given intensity and ignores the weather data; &temp=-3 sets the frost level from a
+ * temperature instead (no fade in test mode).
  */
 (function () {
   'use strict';
@@ -19,8 +21,11 @@
   };
   // Thresholds (approved): frost at <= 0 C; leaves at >= 36 km/h sustained or >= 54 km/h gusts (10 / 15 m/s).
   const FROST_C = 0, FROST_FULL_C = -10, LEAF_WIND = 10, LEAF_GUST = 15, LEAF_FULL = 20;
-  const RAIN_ICONS = /^(09|10|11)/, SNOW_ICONS = /^13/;
-  const MAX_DRAWN_ALPHA = { frost: 0.22, rain: 0.18, snow: 0.35, leaves: 0.35 };
+  const RAIN_ICONS = /^(09|10|11)/, SNOW_ICONS = /^13/, RAIN_DESC = /rain|drizzle|shower|thunder/i, SNOW_DESC = /snow|sleet/i;
+  const MAX_DRAWN_ALPHA = { rain: 0.18, snow: 0.35, leaves: 0.35 };
+  // Frost image opacity: FROST_MIN at 0 C .. FROST_MAX at FROST_FULL_C; changes fade over FROST_FADE_S seconds and are
+  // ignored below FROST_STEP (so a 0.1 C wobble doesn't start a new fade every 5 min).
+  const FROST_MIN = 0.15, FROST_MAX = 0.5, FROST_FADE_S = 180, FROST_STEP = 0.02;
 
   const qs = new URLSearchParams(location.search);
   const mode = (qs.get('flare') || '').toLowerCase();               // '', 'off', 'test'
@@ -28,7 +33,7 @@
 
   let cfg = DEFAULTS;
   let want = { frost: 0, rain: 0, snow: 0, leaves: 0, windX: 0, windSpeed: 0 }; // 0..1 levels
-  let fx, fctx, frost, frostCtx, W = 0, H = 0, res = 0.5;
+  let fx, fctx, frost, W = 0, H = 0, res = 0.5;
   let fps = 24, timer = null, lastT = 0, disabled = false;
   let drops = [], flakes = [], leaves = [];
   const stats = { frames: 0, drawMs: [], gaps: [], since: performance.now(), throttled: [] };
@@ -36,14 +41,6 @@
   // ---------- helpers ----------
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const rnd = (a, b) => a + Math.random() * (b - a);
-  function seeded(seed) {             // mulberry32: frost pattern stays the same between redraws
-    return function () {
-      seed |= 0; seed = seed + 0x6D2B79F5 | 0;
-      let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
-      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-      return ((t ^ t >>> 14) >>> 0) / 4294967296;
-    };
-  }
 
   function shadeOn() {
     const s = document.querySelector('.shade');
@@ -52,15 +49,17 @@
 
   // ---------- data ----------
   function levelsFromWeather(c) {
-    const icon = String((c.weather && c.weather.icon) || c.weather || '');
+    // currently.json (call.sh): top-level "icon" (OWM code, e.g. "10d"), "weather" = description ("Light rain"),
+    // "rain"/"snow" = OWM {"1h": mm} or null
+    const icon = String(c.icon || (c.weather && c.weather.icon) || ''), desc = typeof c.weather === 'string' ? c.weather : '';
     const rain = Number((c.rain && c.rain['1h']) || 0), snow = Number((c.snow && c.snow['1h']) || 0);
     const wind = Number(c.wind_speed || 0), gust = Number(c.wind_gust || 0), deg = Number(c.wind_deg || 0);
     const temp = Number(c.temp);
     const l = { frost: 0, rain: 0, snow: 0, leaves: 0 };
     if (Number.isFinite(temp) && temp <= FROST_C) l.frost = clamp((FROST_C - temp) / (FROST_C - FROST_FULL_C), 0, 1) || 0.001;
     // 40 streaks + 60 per mm/h (max 300) -> level 0..1 over 0..4.33 mm/h; icon alone = light rain
-    if (rain > 0 || RAIN_ICONS.test(icon)) l.rain = clamp(Math.max(rain, 0.2) / 4.33, 0.001, 1);
-    if (snow > 0 || SNOW_ICONS.test(icon)) l.snow = clamp(Math.max(snow, 0.2) / 4.33, 0.001, 1);
+    if (rain > 0 || RAIN_ICONS.test(icon) || RAIN_DESC.test(desc)) l.rain = clamp(Math.max(rain, 0.2) / 4.33, 0.001, 1);
+    if (snow > 0 || SNOW_ICONS.test(icon) || SNOW_DESC.test(desc)) l.snow = clamp(Math.max(snow, 0.2) / 4.33, 0.001, 1);
     if (wind >= LEAF_WIND || gust >= LEAF_GUST) {
       l.leaves = clamp((Math.max(wind, gust - (LEAF_GUST - LEAF_WIND)) - LEAF_WIND) / (LEAF_FULL - LEAF_WIND), 0, 1) || 0.001;
     }
@@ -71,7 +70,8 @@
   function testLevels() {
     const e = (qs.get('effect') || 'all').split(','), lvl = clamp(Number(qs.get('intensity') || 1), 0, 1);
     const on = k => (e.includes(k) || e.includes('all')) ? lvl : 0;
-    return { frost: on('frost'), rain: on('rain'), snow: on('snow'), leaves: on('leaves'),
+    const frostLvl = qs.has('temp') ? levelsFromWeather({ temp: Number(qs.get('temp')) }).frost : on('frost');
+    return { frost: frostLvl, rain: on('rain'), snow: on('snow'), leaves: on('leaves'),
              windX: Number(qs.get('windx') || 0.6), windSpeed: Number(qs.get('wind') || 12) };
   }
 
@@ -103,15 +103,13 @@
   function sizeCanvases() {
     res = clamp(Number(cfg.resolution) || 0.5, 0.25, 1);
     W = window.innerWidth; H = window.innerHeight;
-    for (const [c, ctx] of [[fx, fctx], [frost, frostCtx]]) {
-      c.width = Math.round(W * res); c.height = Math.round(H * res);
-      ctx.setTransform(res, 0, 0, res, 0, 0);               // draw in CSS pixels
-    }
+    fx.width = Math.round(W * res); fx.height = Math.round(H * res);
+    fctx.setTransform(res, 0, 0, res, 0, 0);                 // draw in CSS pixels
   }
 
   function apply() {
     if (fx.width !== Math.round(window.innerWidth * clamp(Number(cfg.resolution) || 0.5, 0.25, 1))) sizeCanvases();
-    drawFrost(want.frost);
+    setFrost(want.frost);
     const nRain = want.rain ? Math.round(40 + 260 * want.rain) : 0;      // 40 .. 300
     const nSnow = want.snow ? Math.round(40 + 260 * want.snow) : 0;
     const nLeaf = want.leaves ? Math.round(3 + 9 * want.leaves) : 0;     // 3 .. 12
@@ -125,59 +123,16 @@
     while (arr.length < n) arr.push(make(true));
   }
 
-  // ---------- frost (static) ----------
-  let frostDrawn = -1;
-  function drawFrost(level) {
-    const key = Math.round(level * 50);                     // redraw only on a visible change
-    if (key === frostDrawn && frost.width) return;
-    frostDrawn = key;
-    frostCtx.clearRect(0, 0, W, H);
-    if (!level) return;
-    const band = Math.min(W, H) * (0.04 + 0.08 * level);    // 4% .. 12% of the short side
-    const corner = band * 1.5;                              // 18% in the corners at full level
-    const rand = seeded(1234);
-    // faint haze along the edges
-    const haze = 0.03 + 0.03 * level;
-    for (const [x0, y0, x1, y1, rx, ry, rw, rh] of [
-      [0, 0, 0, band, 0, 0, W, band], [0, H, 0, H - band, 0, H - band, W, band],
-      [0, 0, band, 0, 0, 0, band, H], [W, 0, W - band, 0, W - band, 0, band, H]]) {
-      const g = frostCtx.createLinearGradient(x0, y0, x1, y1);
-      g.addColorStop(0, `rgba(200,225,255,${haze})`); g.addColorStop(1, 'rgba(200,225,255,0)');
-      frostCtx.fillStyle = g; frostCtx.fillRect(rx, ry, rw, rh);
-    }
-    // branching crystals grown inward from the edges, clipped to the band (an octagon cut-out keeps the centre clear
-    // and lets the corners go deeper: band at the edges, `corner` along the diagonals)
-    frostCtx.save();
-    const c = corner - band;
-    frostCtx.beginPath();
-    frostCtx.rect(0, 0, W, H);
-    frostCtx.moveTo(band + c, band); frostCtx.lineTo(W - band - c, band); frostCtx.lineTo(W - band, band + c);
-    frostCtx.lineTo(W - band, H - band - c); frostCtx.lineTo(W - band - c, H - band); frostCtx.lineTo(band + c, H - band);
-    frostCtx.lineTo(band, H - band - c); frostCtx.lineTo(band, band + c); frostCtx.closePath();
-    frostCtx.clip('evenodd');
-    frostCtx.lineCap = 'round';
-    const seeds = Math.round((W + H) * 2 / 55);              // ~77 on 1360x768
-    for (let i = 0; i < seeds; i++) {
-      const p = rand() * 2 * (W + H);
-      let x, y, a;
-      if (p < W) { x = p; y = 0; a = Math.PI / 2; }
-      else if (p < 2 * W) { x = p - W; y = H; a = -Math.PI / 2; }
-      else if (p < 2 * W + H) { x = 0; y = p - 2 * W; a = 0; }
-      else { x = W; y = p - 2 * W - H; a = Math.PI; }
-      const nearCorner = Math.min(x, W - x) < corner && Math.min(y, H - y) < corner;
-      const reach = (nearCorner ? corner : band) * (0.5 + 0.5 * rand());
-      branch(x, y, a + (rand() - 0.5) * 0.6, reach, 0, rand, level);
-    }
-    frostCtx.restore();
-  }
-  function branch(x, y, a, len, depth, rand, level) {
-    if (len < 4 || depth > 3) return;
-    const x2 = x + Math.cos(a) * len * 0.6, y2 = y + Math.sin(a) * len * 0.6;
-    frostCtx.strokeStyle = `rgba(215,232,255,${(MAX_DRAWN_ALPHA.frost * (0.35 + 0.65 * level) * (1 - depth * 0.2)).toFixed(3)})`;
-    frostCtx.lineWidth = Math.max(0.5, 1.1 - depth * 0.25);
-    frostCtx.beginPath(); frostCtx.moveTo(x, y); frostCtx.lineTo(x2, y2); frostCtx.stroke();
-    const n = rand() < 0.5 ? 2 : 1;
-    for (let k = 0; k < n; k++) branch(x2, y2, a + (rand() - 0.5) * 1.4, len * (0.4 + rand() * 0.15), depth + 1, rand, level);
+  // ---------- frost (static image, opacity only) ----------
+  let frostOpacity = -1;
+  function setFrost(level) {
+    const o = level > 0 ? FROST_MIN + (FROST_MAX - FROST_MIN) * clamp(level, 0, 1) : 0;
+    if (frostOpacity >= 0 && Math.abs(o - frostOpacity) < FROST_STEP && (o > 0) === (frostOpacity > 0)) return;
+    // first value after page load (and test mode): set at once; later changes fade slowly
+    frost.style.transition = (frostOpacity < 0 || test) ? 'none' : `opacity ${FROST_FADE_S}s linear`;
+    if (o > 0) frost.classList.add('loaded');                // the 1.2 MB image is only fetched once frost is needed
+    frostOpacity = o;
+    frost.style.opacity = o.toFixed(3);
   }
 
   // ---------- particles ----------
@@ -300,20 +255,20 @@
   // ---------- start ----------
   function init() {
     if (mode === 'off') return;
-    for (const [id] of [['flare-frost'], ['flare-fx']]) {
+    for (const [id, tag, cls] of [['flare-frost', 'div', 'flare-layer flare-frost'], ['flare-fx', 'canvas', 'flare-layer']]) {
       if (!document.getElementById(id)) {
-        const c = document.createElement('canvas'); c.id = id; c.className = 'flare-layer'; c.setAttribute('aria-hidden', 'true');
+        const c = document.createElement(tag); c.id = id; c.className = cls; c.setAttribute('aria-hidden', 'true');
         document.body.insertBefore(c, document.body.firstChild);
       }
     }
     frost = document.getElementById('flare-frost'); fx = document.getElementById('flare-fx');
-    frostCtx = frost.getContext('2d'); fctx = fx.getContext('2d');
+    fctx = fx.getContext('2d');
     sizeCanvases();
     refresh();
     setInterval(refresh, 300000);                            // data + flare.local.json, like the rest of the page
     setInterval(animate, 60000);                             // resume after the night shade lifts
     document.addEventListener('visibilitychange', animate);
-    window.addEventListener('resize', () => { sizeCanvases(); frostDrawn = -1; apply(); });
+    window.addEventListener('resize', () => { sizeCanvases(); apply(); });
   }
 
   window.DashFlare = { levelsFromWeather, summary: () => summary(performance.now()), stats, get want() { return want; }, last: null };

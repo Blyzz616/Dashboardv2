@@ -128,3 +128,15 @@ Frame gaps p95 = the frame interval (no late frames). Flare cost is below the me
 Baseline note: the kiosk Firefox parent runs ~85 % (yesterday ~42 % in a 1360x682 non-fullscreen window);
 content procs ~44 % (earlier samplers read 0 for them: /proc stat names with spaces). WebRender low-priority
 workers (SVG rasterisation) dominate. Separate from item 9.
+
+Frost v3 (2026-12-14): the procedural crystals are replaced by Jim's image `img/flare/frost.png` (source 1672x941,
+box-resampled to 1360x768 with premultiplied alpha; transparent centre). Static, behind all content; only its opacity
+changes: 0 above 0 C, 0.15 at 0 C .. 0.5 at -10 C, 180 s fade, changes < 0.02 ignored. Fetched only once frost is on.
+Readability on shots at -3 / -10 C: sunrise time (sun dial) and the meteogram's top-right hour labels + right axis
+numbers were lost at -10; the date was degraded; the moon was fine. A CSS mask (4 soft ellipses, 15-45 % frost kept)
+fixes these. Shots: 20261214-113720-flare-frostimg-none, -113825-..-m3, -113931-..-m10 (unmasked),
+20261214-114448-flare-frostmask-m3, -114554-flare-frostmask-m10 (masked).
+CPU (total, % of one core): no flare 145.2 / 138.9 / 135.1; unmasked -3 141.2, -10 134.6; masked -3 136.7, -10 140.3
+-> no measurable cost.
+Data fix: currently.json (call.sh) has a top-level `icon` and `weather` = description; flare.js read `weather.icon`,
+so rain/snow from the icon never fired. Now reads `icon`, and also the description (rain|drizzle|shower|thunder, snow|sleet).
