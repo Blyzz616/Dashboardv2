@@ -6,8 +6,8 @@
   - `call.sh` → OpenWeatherMap One Call 3.0 → `json/`, `current/`, `48h/`, `daily/`; gnuplot `graphs/graph.plot` → `img/forecast.svg`; posts current conditions to Graylog (GELF HTTP).
   - `yr.sh` → yr.no meteogram → restyled with xmlstarlet/sed → `img/yr.svg` (front end prefers yr.svg, falls back to forecast.svg).
     Note: it sleeps 270 s then deletes `yr.svg`, so the fallback is shown for the last ~30 s of each cycle.
-- Front end: `index.php` + `js/main.js` + `css/main.css`. Moisture tile polls `php/moisture.php`
-  (ESP32-C6 over HTTP).
+- Front end: `index.php` + `js/main.js` + `css/main.css`. The lemon-moisture tile (ESP32-C6 via `php/moisture.php`)
+  was removed on 2026-12-13 (branch `remove-moisture`). `php/config.local.php` is now an empty template, read by nothing.
 - **Database decommissioned:** the remote MariaDB host (db `home`: tables `weather`, `citrine`) is gone
   permanently. `db_write.sh` and `php/database.php` were removed and the cron line dropped
   (branch `remove-dead-db`). **Weather history writes stopped 2026-12-13.** No DB is used any more.
@@ -41,7 +41,6 @@
 - ~~Screenshot capture service~~ done: `~/bin/shot` (see CLAUDE.md).
 - call.sh: validate the API reply (HTTP 200 + `.current`) before replacing data (queued as work item 2).
 - Deploy script (repo → server with backup and config check) so live is never hand-edited.
-- Moisture tile removal (visual change; waits for the screenshot service). `esp32_ip` stays in config until then.
 - Decide fate of `drum.html`.
 - Stale `/var/log/db_write.log` (about 3 MB) on the server can be archived or deleted.
 - README still describes editing creds in-script. Update it to point at `config.example.*`.

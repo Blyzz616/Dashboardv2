@@ -3,6 +3,5 @@
 // It only returns an array, so requesting it over HTTP outputs nothing.
 // Recommended: chown root:www-data; chmod 640.
 return [
-    // ESP32-C6 moisture sensor (moisture.php)
-    'esp32_ip' => '',
+    // (no settings in use; kept as the template for future PHP-side secrets)
 ];

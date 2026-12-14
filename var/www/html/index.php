@@ -82,9 +82,6 @@ if (strlen($moonPhaseDigits) === 1) {
 // Path to the moon phase image
 $moonPhaseImage = "img/moon/{$moonPhaseDigits}.png";
 
-// Moisture data is now fetched via AJAX from moisture.php
-$percent = "Loading...";
-$alertstyle = "goldilocks";
 
 // Output HTML content
 ?>
@@ -127,12 +124,6 @@ $alertstyle = "goldilocks";
             <div class="mono" id="weather"><?php echo $description; ?></div>
             <table id="weathertab">
               <tr>
-                <td>
-                  Lemon Moisture:<br>
-                  <span id="lemon-moisture" class="<?php echo $alertstyle; ?>">
-                    <?php echo $percent; ?>
-                  </span>
-                </td>
 	        <td><span class="weathervane">c</span><br><span id="wind-speed" data-direction="<?php echo $wind_direction; ?>"><?php echo $wind_speed; ?></span> m/s</td>
               <tr/>
             </table>

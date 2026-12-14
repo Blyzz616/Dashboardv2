@@ -12,18 +12,6 @@
   }
 }
 
-@keyframes lowWater {
-  0%   {color: red;}
-  50%  {color: white;}
-  100% {color: red;}
-}
-
-@keyframes hiWater {
-  0%   {color: #cb3c3c;}
-  50%  {color: #6d67f5;}
-  100% {color: #cb3c3c;}
-}
-
 .weathervane {
   text-align: center;
   display: inline-block;
@@ -178,25 +166,6 @@ body {
 
 .mid-vert {
   vertical-align: middle;
-}
-
-.high {
-  font-size: 2em;
-  animation-name: hiWater;
-  animation-duration: 1m;
-  animation-iteration-count: infinite;
-}
-
-.goldilocks {
-  font-size: 2em;
-  color: #6d67f5;
-}
-
-.low {
-  font-size: 2em;
-  animation-name: lowWater;
-  animation-duration: 4s;
-  animation-iteration-count: infinite;
 }
 
 #weather-icon {

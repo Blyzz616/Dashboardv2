@@ -10,7 +10,7 @@ timeout 20 bash $BIN/yr.sh; rc=$?; [[ $rc -eq 0 || $rc -eq 124 ]] && echo "yr.sh
 after=$(stat -c %Y $WEB/json/full.json)
 [[ $after -gt $before ]] && echo "json/ updated ($(date -d @$after))" || { echo "json/ NOT updated"; fail=1; }
 jq -e .current $WEB/json/full.json >/dev/null && echo "full.json valid" || fail=1
-for u in / /index.php /php/moisture.php /php/config.local.php; do
+for u in / /index.php /php/config.local.php; do
   code=$(curl -s -o /tmp/v.out -w '%{http_code}' "http://127.0.0.1$u")
   echo "$code $u  $(head -c 120 /tmp/v.out | tr '\n' ' ')"
   [[ $code == 200 ]] || fail=1
