@@ -39,8 +39,12 @@
 
 ## Open items
 - **REMINDER 2026-12-14 ~18:00 PCT: collect the 24 h meteogram overflow report** (work item 2b) from
-  `/var/lib/dashboard/layout.jsonl`. Use `content_overflow` (the drawn meteogram). The `overflow` box flags are always
-  true: the `<object>` is the SVG's intrinsic 782x391 and its lower 139 px is transparent padding over the clock row.
+  `/var/lib/dashboard/layout.jsonl`. Exclude `reason=selftest` (deploy-script test records). Use `content` /
+  `content_overflow` (the drawn meteogram; live since 2026-12-13 17:59). The `overflow` box flags are always true: the
+  `<object>` is the SVG's intrinsic 782x391 and its lower 139 px is transparent padding over the clock row.
+  Baseline (17:59): content 764x265 at y=26..291. That is already 15 px below the top row's bottom (276), so
+  `taller_than_row` is true normally, with 5 px clear of the clock row (296). Report deviations from this baseline
+  (size/position changes, `overlaps_clock`, `wider_than_container`, `off_screen`) and any `content: null` records.
 - ~~Deploy prerequisite~~ (done 2026-12-13 10:20 via `deploy/deploy-sync-live.sh`): create `config.local.sh` and `php/config.local.php` on the server before deploying this
   branch. The scripts exit if their config is missing.
 - Rotate the OWM API key (precaution). **In progress:** new key created, waiting for OWM activation; then run
