@@ -61,7 +61,7 @@ function holidays_public(int $y): array {
 /**
  * Personal holidays from holidays.local.json for year $y. Returns [map, errors].
  * Entry: {"date": "MM-DD", "name": "...", "icon": "<one of HOLIDAY_ICONS>", "since": YYYY (optional)}.
- * With "since", the name gets the count: "Wedding anniversary (12)". Feb 29 shows on Feb 28 in other years.
+ * With "since", the name gets the count: "Anniversary (12)". Feb 29 shows on Feb 28 in other years.
  */
 function holidays_personal(int $y, string $file): array {
     $h = []; $err = [];
