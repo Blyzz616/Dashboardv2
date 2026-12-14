@@ -382,3 +382,13 @@ body {
 #sunrise-line {
   z-index: 980;
 }
+
+/* Weather flare (item 9): canvases behind all content, see js/flare.js */
+.flare-layer {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: -1;
+  pointer-events: none;
+}
