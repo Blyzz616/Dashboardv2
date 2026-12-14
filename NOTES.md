@@ -68,8 +68,13 @@
 - ~~Screenshot capture service~~ done: `~/bin/shot` (see CLAUDE.md).
 - `yr.svg` has `width="782" height="391"` but no `viewBox`, so it cannot scale to its box. Likely oversize cause;
   confirm with the 2b log before changing anything (visual change).
-- `call.sh` still writes about 15 fixed-name files in `/tmp` as root (plot inputs for gnuplot), and writes the derived
-  `current/`, `daily/`, `48h/` files non-atomically. Move them to a private work dir (mktemp -d) and write via temp+mv.
+- ~~Non-atomic writes~~ fixed 2026-12-13 (branch `atomic-writes`): every web-visible `call.sh` output (`json/`, `current/`,
+  `48h/`, `daily/`, gnuplot's `img/forecast.svg`) goes through `publish()`: temp file in the same dir, then `mv`.
+  Owner/mode are kept and empty output is refused. `currently.json` is fully built (jq + 2 sed edits) before it is published.
+  Seen before the fix: "Error: Invalid data format in plus3.json" at ~18:40. Race test: old in-place writes gave 7/14
+  invalid reads, publish() 0/97. `index.php` now renders a missing/invalid `plusN.json` as day name + date + "—".
+- `call.sh` still uses about 15 fixed-name files in `/tmp` as root (gnuplot inputs, not web-visible). Move them to a private
+  work dir (mktemp -d).
 - Deploy script (repo → server with backup and config check) so live is never hand-edited.
 - Decide fate of `drum.html`.
 - Wind (work item 5): speed shown in km/h (m/s x 3.6, 0 decimals), rendered by PHP at page load only (refreshes on the

@@ -182,13 +182,24 @@ $moonPhaseImage = sprintf('img/moon/%02d.png',
       <div class="bottom-center">
         <div class="seven-day">
           <?php
+          // A day whose plusN.json is missing/unreadable/invalid keeps the same layout: day name + date from
+          // today+N, a transparent placeholder where the icon goes, and "—" for the temperatures.
+          function renderMissingDay($i) {
+              $ts = strtotime("+$i day");
+              echo "<div class='day-container day-missing'>";
+              echo "<div id='dayname-plus$i' class='dayname'>" . date('D', $ts) . "</div>";
+              echo "<div id='daydate-plus$i' class='daydate'>" . date('M j', $ts) . "</div>";
+              echo "<div id='condition-plus$i' class='condition'><img src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' width='32' height='32' alt=''></div>";
+              echo "<div id='min-max-plus$i' class='min-max'>&mdash;</div>";
+              echo "</div>";
+          }
           // Iterate through each day div (plus1 to plus7)
           for ($i = 1; $i <= 7; $i++) {
               $jsonFile = "daily/plus$i.json"; // Adjust path as per your setup
 
-              if (file_exists($jsonFile)) {
+              if (is_readable($jsonFile)) {
                   // Read JSON file
-                  $jsonContents = file_get_contents($jsonFile);
+                  $jsonContents = @file_get_contents($jsonFile);
                   $data = json_decode($jsonContents, true);
 
                   if ($data && isset($data['dt'], $data['icon'], $data['min'], $data['max'])) {
@@ -213,10 +224,10 @@ $moonPhaseImage = sprintf('img/moon/%02d.png',
                       echo "<div id='min-max-plus$i' class='min-max'>$minTemp&deg; / $maxTemp&deg;</div>";
                       echo "</div>";
                   } else {
-                      echo "Error: Invalid data format in plus$i.json.";
+                      renderMissingDay($i);
                   }
               } else {
-                  echo "Error: plus$i.json not found.";
+                  renderMissingDay($i);
               }
           }
           ?>

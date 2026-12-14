@@ -2,7 +2,7 @@
 
 # Output SVG file
 set terminal svg enhanced size 600,300
-set output '/var/www/html/img/forecast.svg'
+set output '/var/www/html/img/.forecast.svg.tmp'   # call.sh publishes it atomically
 
 # Remove title
 unset title
