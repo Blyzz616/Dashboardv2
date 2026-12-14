@@ -134,7 +134,8 @@ $moonPhaseImage = "img/moon/{$moonPhaseDigits}.png";
       <!-- Right column for forecast -->
       <div class="right-column">
         <div class="forecast-container">
-          <object id="forecast-image" type="image/svg+xml" data="../img/yr.svg" width="100%" height="auto"></object>
+          <?php $forecastSrc = is_file(__DIR__ . '/img/yr.svg') ? 'img/yr.svg' : 'img/forecast.svg'; // fallback only if yr.svg is missing ?>
+          <object id="forecast-image" type="image/svg+xml" data="../<?php echo $forecastSrc; ?>" width="100%" height="auto"></object>
         </div>
       </div>
     </div>

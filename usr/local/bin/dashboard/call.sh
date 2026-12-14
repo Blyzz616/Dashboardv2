@@ -8,15 +8,26 @@ CONFIG="${DASHBOARD_CONFIG:-/usr/local/bin/dashboard/config.local.sh}"
 source "$CONFIG"
 EXCLUDE="minutely,timezone,timezone_offset"
 DATESTAMP=$(date +%s)
-FULL_TEMP="/tmp/full.json"
 FULL_FILE="/var/www/html/json/full.json"
 CURRENTLY_FILE="/var/www/html/json/currently.json"
 HOURLY_FILE="/var/www/html/json/hourly.json"
 DAILY_FILE="/var/www/html/json/daily.json"
 
-curl -s "https://api.openweathermap.org/data/3.0/onecall?lat=${LAT}&lon=${LON}&exclude=${EXCLUDE}&units=metric&appid=${APP_ID}" -o "$FULL_TEMP" && \
-rm -f /var/www/html/json/*.json && \
-mv "$FULL_TEMP" "$FULL_FILE"
+# Fetch -> validate -> atomic replace. On ANY failure keep the last good data and stop
+# (nothing below runs, so the derived files keep matching the last good full.json).
+# Temp file lives next to the target (same filesystem => mv is an atomic rename).
+FULL_TEMP=$(mktemp /var/www/html/json/.full.json.XXXXXX) || exit 1
+trap 'rm -f "$FULL_TEMP"' EXIT
+# URL (with the API key) goes to curl on stdin, so the key is not visible in `ps`.
+HTTP_CODE=$(printf 'url = "https://api.openweathermap.org/data/3.0/onecall?lat=%s&lon=%s&exclude=%s&units=metric&appid=%s"\n' \
+              "$LAT" "$LON" "$EXCLUDE" "$APP_ID" \
+            | curl -sS --max-time 30 -o "$FULL_TEMP" -w '%{http_code}' -K - 2>/dev/null)
+if [[ $HTTP_CODE != 200 ]] || ! jq -e '(.current.dt | type == "number") and (.hourly | length > 0) and (.daily | length > 0)' "$FULL_TEMP" >/dev/null 2>&1; then
+  logger -t dashboard-call "OWM fetch rejected (HTTP ${HTTP_CODE:-none}: $(jq -r '.message // empty' "$FULL_TEMP" 2>/dev/null | head -c 120)); keeping last good data"
+  exit 1
+fi
+chmod 644 "$FULL_TEMP"
+mv -f "$FULL_TEMP" "$FULL_FILE"
 
 ALERTS=$(jq -r '.alerts[]? | .description //empty' "$FULL_FILE" | sed 's/\\n/<br>/g' | sed 's/"//g' 2>/dev/null) || unset ALERTS
 

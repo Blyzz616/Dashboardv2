@@ -26,9 +26,60 @@ function updateForecastImage() {
       }
     })
     .catch(() => {
-      // Network error or fetch failed, use fallback
-      forecastImage.setAttribute('data', fallbackSvg + `?t=${Date.now()}`);
+      // Network error: keep whatever is shown now (fallback is only for a missing yr.svg)
     });
+}
+
+// ---- Meteogram layout monitor (work item 2b) ----
+// After every (re)load of the forecast <object> (each 5-min refresh sets a new data URL), measure its
+// rendered box against its container and the rows around it, and POST it to php/layout-log.php
+// (accepted from loopback only, i.e. this kiosk). Overflow is also written to the console.
+function rectOf(el) {
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
+}
+
+function reportForecastLayout(reason) {
+  const obj = document.getElementById('forecast-image');
+  if (!obj) return;
+  const o = rectOf(obj);
+  const c = rectOf(obj.closest('.forecast-container'));
+  const row = rectOf(document.querySelector('.top-row'));
+  const clock = rectOf(document.querySelector('.clock-container'));
+  let svg = null;
+  try {
+    const root = obj.contentDocument && obj.contentDocument.documentElement;
+    if (root) svg = { width: root.getAttribute('width'), height: root.getAttribute('height'), viewBox: root.getAttribute('viewBox') };
+  } catch (e) { /* not loaded / not same-origin */ }
+  const vw = window.innerWidth, vh = window.innerHeight, tol = 1;
+  const overflow = {
+    wider_than_container: !!(c && o.w > c.w + tol),
+    taller_than_row: !!(row && o.y + o.h > row.y + row.h + tol),
+    overlaps_clock: !!(clock && o.y + o.h > clock.y + tol),
+    off_screen: o.x + o.w > vw + tol || o.y + o.h > vh + tol,
+  };
+  const rec = {
+    reason, src: (obj.getAttribute('data') || '').replace(/\?.*$/, ''),
+    viewport: { w: vw, h: vh, dpr: window.devicePixelRatio },
+    object: o, container: c, column: rectOf(obj.closest('.right-column')), top_row: row, clock, svg, overflow,
+  };
+  if (Object.values(overflow).some(Boolean)) console.warn('Meteogram overflow', rec);
+  const body = JSON.stringify(rec);
+  const sent = navigator.sendBeacon && navigator.sendBeacon('../php/layout-log.php', new Blob([body], { type: 'application/json' }));
+  if (!sent) fetch('../php/layout-log.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }).catch(() => {});
+}
+
+function initForecastLayoutMonitor() {
+  const obj = document.getElementById('forecast-image');
+  if (!obj) return;
+  obj.addEventListener('load', () => {
+    reportForecastLayout('load');
+    setTimeout(() => reportForecastLayout('load+3s'), 3000);   // web fonts inside the SVG can resize text later
+  });
+  setTimeout(() => reportForecastLayout('init+5s'), 5000);     // in case the first load fired before we listened
+  setInterval(() => reportForecastLayout('periodic'), 300000);
+  let t; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => reportForecastLayout('resize'), 500); });
 }
 
 //function updateForecastImage() {
@@ -411,6 +462,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Update the forecast image every 5 minutes
   setInterval(updateForecastImage, 300000); // 300000 milliseconds = 5 minutes
+  initForecastLayoutMonitor();
 
   // Set an interval to update the wind direction every 15 minutes (900000 milliseconds)
   setInterval(updateWindDirection, 900000); // 900000 ms = 15 minutes

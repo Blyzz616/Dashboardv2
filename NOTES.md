@@ -4,8 +4,17 @@
 - Live site: Apache + PHP on Pop!_OS 22.04, docroot `/var/www/html`, HTTP only.
 - Data flow (root crontab, every 5 min):
   - `call.sh` → OpenWeatherMap One Call 3.0 → `json/`, `current/`, `48h/`, `daily/`; gnuplot `graphs/graph.plot` → `img/forecast.svg`; posts current conditions to Graylog (GELF HTTP).
-  - `yr.sh` → yr.no meteogram → restyled with xmlstarlet/sed → `img/yr.svg` (front end prefers yr.svg, falls back to forecast.svg).
-    Note: it sleeps 270 s then deletes `yr.svg`, so the fallback is shown for the last ~30 s of each cycle.
+  - `yr.sh` → yr.no meteogram → validated → restyled with xmlstarlet/sed → validated → atomic `mv` to `img/yr.svg`.
+    On any failure the last good `yr.svg` stays (logged as `dashboard-yr` in the journal). The old `sleep 270; rm yr.svg`
+    is gone (branch `meteogram`). Before that, a page load in the last ~30 s of each 5-min cycle got a 404 and showed no
+    meteogram at all (seen 2026-12-13 17:39:52).
+  - `call.sh` fetch is validated (HTTP 200 + `.current/.hourly/.daily`) and replaced atomically. On failure the last good
+    data stays and nothing derived is rewritten (logged as `dashboard-call`). The API key goes to curl on stdin, not argv.
+  - Front end: `index.php` picks yr.svg or forecast.svg server-side; JS falls back only when yr.svg is missing (404).
+  - Meteogram layout monitor (2b): `main.js` measures the forecast `<object>` vs container/top row/clock/viewport after
+    every load (+3 s), every 5 min and on resize, and POSTs it to `php/layout-log.php` (loopback only), which writes
+    `/var/lib/dashboard/layout.jsonl` (rotates at 2 MB) and `layout-latest.json`. `~/bin/shot` attaches the latest record
+    to each shot in `index.json` (`layout`, `layout_age_s`).
 - Front end: `index.php` + `js/main.js` + `css/main.css`. The lemon-moisture tile (ESP32-C6 via `php/moisture.php`)
   was removed on 2026-12-13 (branch `remove-moisture`). `php/config.local.php` is now an empty template, read by nothing.
 - **Database decommissioned:** the remote MariaDB host (db `home`: tables `weather`, `citrine`) is gone
@@ -39,7 +48,10 @@
   `http://127.0.0.1/` and `http://localhost/` stay HTTP for the kiosk Firefox. The name has no public DNS record
   (LAN DNS only), so the site is not exposed to the internet.
 - ~~Screenshot capture service~~ done: `~/bin/shot` (see CLAUDE.md).
-- call.sh: validate the API reply (HTTP 200 + `.current`) before replacing data (queued as work item 2).
+- `yr.svg` has `width="782" height="391"` but no `viewBox`, so it cannot scale to its box. Likely oversize cause;
+  confirm with the 2b log before changing anything (visual change).
+- `call.sh` still writes about 15 fixed-name files in `/tmp` as root (plot inputs for gnuplot), and writes the derived
+  `current/`, `daily/`, `48h/` files non-atomically. Move them to a private work dir (mktemp -d) and write via temp+mv.
 - Deploy script (repo → server with backup and config check) so live is never hand-edited.
 - Decide fate of `drum.html`.
 - Stale `/var/log/db_write.log` (about 3 MB) on the server can be archived or deleted.

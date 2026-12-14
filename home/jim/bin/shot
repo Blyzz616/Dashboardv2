@@ -78,10 +78,17 @@ if sd < 2 or uniq < 16:
 PY
 
 install -m 644 "$tmp.png" "$DIR/$name"
+# Attach the latest meteogram layout record (work item 2b) as a hidden sidecar; index.json merges it.
+LAYOUT=${SHOT_LAYOUT:-/var/lib/dashboard/layout-latest.json}
+if [[ -r $LAYOUT ]]; then
+  age=$(( $(date +%s) - $(stat -c %Y "$LAYOUT") ))
+  jq -c --argjson age "$age" '{layout: ., layout_age_s: $age}' "$LAYOUT" > "$DIR/.${name%.png}.meta.json" 2>/dev/null \
+    || rm -f "$DIR/.${name%.png}.meta.json"
+fi
 cp "$DIR/$name" "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$DIR/latest.png"
 
 # prune: keep newest $KEEP timestamped shots
-ls -1 "$DIR" | grep -E '^[0-9]{8}-[0-9]{6}-.+\.png$' | sort -r | tail -n +$((KEEP + 1)) | while read -r f; do rm -f "$DIR/$f"; done
+ls -1 "$DIR" | grep -E '^[0-9]{8}-[0-9]{6}-.+\.png$' | sort -r | tail -n +$((KEEP + 1)) | while read -r f; do rm -f "$DIR/$f" "$DIR/.${f%.png}.meta.json"; done
 
 # index.json: newest first, last $INDEX_N
 python3 -I - "$DIR" "$INDEX_N" "$URL_BASE" <<'PY'
@@ -93,9 +100,16 @@ for f in sorted((f for f in os.listdir(d) if rx.match(f)), reverse=True)[:n]:
     dt, tm, lab = rx.match(f).groups()
     with open(os.path.join(d, f), 'rb') as fh:
         w, h = struct.unpack('>II', fh.read(24)[16:24])
-    items.append({"file": f, "url": f"{base}/{f}", "label": lab,
-                  "time": datetime.datetime.strptime(dt + tm, "%Y%m%d%H%M%S").isoformat(),
-                  "width": w, "height": h})
+    item = {"file": f, "url": f"{base}/{f}", "label": lab,
+            "time": datetime.datetime.strptime(dt + tm, "%Y%m%d%H%M%S").isoformat(),
+            "width": w, "height": h}
+    meta = os.path.join(d, "." + f[:-4] + ".meta.json")
+    if os.path.isfile(meta):
+        try:
+            with open(meta) as mf: item.update(json.load(mf))
+        except ValueError:
+            pass
+    items.append(item)
 tmp = os.path.join(d, ".index.json.tmp")
 with open(tmp, "w") as fh: json.dump(items, fh, indent=1)
 os.chmod(tmp, 0o644); os.replace(tmp, os.path.join(d, "index.json"))
