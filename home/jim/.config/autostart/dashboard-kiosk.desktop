@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Dashboard kiosk
+Comment=Firefox --kiosk on the local dashboard (repo Dashboardv2)
+Exec=/home/jim/bin/dashboard-kiosk
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Delay=3
+NoDisplay=true
