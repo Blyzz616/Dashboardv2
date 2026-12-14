@@ -198,8 +198,9 @@ $moonPhaseImage = sprintf('img/moon/%02d.png',
                       $minTemp = intval($data['min']);
                       $maxTemp = intval($data['max']);
 
-                      // Convert epoch to abbreviated day name
+                      // Convert epoch to abbreviated day name, and the date under it (e.g. "Dec 14")
                       $dayOfWeek = date('D', $timestamp);
+                      $dayDate = date('M j', $timestamp);
 
                       // Construct weather icon path
                       $iconPath = "img/weather/icon/$icon.svg"; // Adjust path as per your setup
@@ -207,6 +208,7 @@ $moonPhaseImage = sprintf('img/moon/%02d.png',
                       // Output HTML
                       echo "<div class='day-container'>";
                       echo "<div id='dayname-plus$i' class='dayname'>$dayOfWeek</div>";
+                      echo "<div id='daydate-plus$i' class='daydate'>$dayDate</div>";
                       echo "<div id='condition-plus$i' class='condition'><img src='$iconPath' width='32' height='32'></div>";
                       echo "<div id='min-max-plus$i' class='min-max'>$minTemp&deg; / $maxTemp&deg;</div>";
                       echo "</div>";

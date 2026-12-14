@@ -238,6 +238,14 @@ function updateWindDirection() {
         return;
       }
 
+      // Keep the km/h text in step with the vane (same m/s value that drives the wiggle below).
+      // Same rounding as the PHP first paint: number_format(m/s * 3.6, 0).
+      const speedEl = document.getElementById('wind-speed');
+      if (speedEl) {
+        speedEl.textContent = Math.round(windSpeed * 3.6).toString();
+        speedEl.setAttribute('data-direction', String(windDirection));
+      }
+
       // Calculate the rotation angle (wind direction)
       const rotation = windDirection % 360; // Ensure the rotation is within 0 to 359 degrees
 

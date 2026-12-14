@@ -270,6 +270,13 @@ body {
   font-size: x-large;
 }
 
+.daydate{
+  width: 100%;
+  text-align: center;
+  font-size: 0.85em;
+  color: #666;
+  margin-top: -0.2em;
+}
 .condition{
   width: 100%;
 }

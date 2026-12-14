@@ -76,7 +76,9 @@
   6 h meta refresh or a reload). The weathervane re-reads `current/winddeg.txt` + `windspd.txt` every 15 min. Its wiggle
   period is max(0.5, 2 - speed[m/s] x 0.1) s, unchanged. Vane convention: the arrow points INTO the wind (the direction
   OWM `wind_deg` blows from, like a real weathervane); the glyph `c` in `fonts/arrows.ttf` points north at rotate(0).
-  Possible follow-up: update the speed text in JS together with the vane so text and wiggle can't disagree for hours.
+  Since work item 6, `updateWindDirection()` also rewrites the km/h text from the same `windspd.txt` value (on load
+  and every 15 min), so text and wiggle always agree.
+- 7-day forecast (work item 6): date under each day name (`M j`, America/Vancouver, like the day name).
 - ~~`$wind_direction` PHP warning~~ fixed (work item 4): misspelt `$wind_deg`, warned on every render, attribute unused by JS.
 - Stale `/var/log/db_write.log` (about 3 MB) on the server can be archived or deleted.
 - README still describes editing creds in-script. Update it to point at `config.example.*`.
