@@ -127,7 +127,7 @@ $moonPhaseImage = sprintf('img/moon/%02d.png',
             <div class="mono" id="weather"><?php echo $description; ?></div>
             <table id="weathertab">
               <tr>
-	        <td><span class="weathervane">c</span><br><span id="wind-speed" data-direction="<?php echo htmlspecialchars((string) $wind_deg); ?>"><?php /* display in km/h (OWM gives m/s); the vane's wiggle still uses m/s from current/windspd.txt */ echo is_numeric($wind_speed) ? number_format((float) $wind_speed * 3.6, 0) : 'N/A'; ?></span> km/h</td>
+	        <td><span class="weathervane">c</span><br><span id="wind-speed" data-direction="<?php echo htmlspecialchars((string) $wind_deg); ?>"><?php /* km/h from current/windspd.txt: the same (1-decimal) m/s value the vane's wiggle and the JS refresh use, so the first paint never differs from them; currently.json as fallback */ $wspd = trim((string) @file_get_contents(__DIR__ . '/current/windspd.txt')); if (!is_numeric($wspd)) $wspd = $wind_speed; echo is_numeric($wspd) ? number_format((float) $wspd * 3.6, 0) : 'N/A'; ?></span> km/h</td>
               <tr/>
             </table>
           </div>
