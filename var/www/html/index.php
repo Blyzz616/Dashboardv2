@@ -235,7 +235,13 @@ $moonPhaseImage = sprintf('img/moon/%02d.png',
       </div>
       <div class="bottom-right">
         <div id="moon-phase">
-          <img id="moon-phase-img" src="<?php echo $moonPhaseImage; ?>" alt="Moon Phase">
+          <div class="moon-wrap">
+            <img id="moon-phase-img" src="<?php echo $moonPhaseImage; ?>" alt="Moon Phase">
+            <!-- waxing/waning chevron (js/moon.js); viewBox = phase image pixels -->
+            <svg id="moon-chevron" viewBox="0 0 227 214" preserveAspectRatio="xMinYMin meet" aria-hidden="true">
+              <polyline id="moon-chevron-line" class="chev" points="0,0 0,0 0,0" style="display:none"></polyline>
+            </svg>
+          </div>
         </div>
       </div>
     </div>

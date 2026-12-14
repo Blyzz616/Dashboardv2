@@ -9,6 +9,10 @@
  *
  * Illumination: SunCalc.getMoonIllumination (fraction, waxing/waning).
  * Rise/set: horizon crossings of the SAME altitude function, so the drawing and the times always agree.
+ * Chevron (work item 7): a small "<" on the phase image's equator, just ahead (east = left in these
+ * north-up images) of the drawn terminator, which always moves east. Waxing: pale, on the dark side
+ * (light advancing into shadow). Waning: dark, on the lit side (shadow advancing into light). Hidden
+ * within +-12 h of full/new, and when the chosen image has no terminator (00 new, 50 full).
  * Arc: the orrery's moon arc (centre 250,200, r 110, east = left). Above the horizon, height on the arc
  * is linear in altitude, with this pass's maximum altitude at the top. Below the horizon, depth is linear in
  * altitude, with this pass's minimum at the bottom.
@@ -123,6 +127,28 @@
     return best;
   }
 
+  // Chevron in image pixels (table.disk / table.term_x from tools/moon_images.py). Points east (left).
+  const CHEV = { gap: 0.06, h: 7, w: 4, margin: 0.05 };          // gap/margin in disk radii, size in image px
+  function chevron(date, image, table) {
+    const hide = (reason) => ({ visible: false, reason });
+    if (!table || !table.disk || !Array.isArray(table.term_x)) return hide('no image geometry');
+    const H12 = 12 * 3600000;
+    const wa = illumination(new Date(date.valueOf() - H12)).waxing, wb = illumination(new Date(date.valueOf() + H12)).waxing;
+    if (wa !== wb) return hide(wa ? 'within 12 h of full' : 'within 12 h of new');
+    const tx = table.term_x[image];
+    if (tx === null || tx === undefined) return hide('image has no terminator');
+    const waxing = illumination(date).waxing;
+    const { cx, cy, r } = table.disk;
+    const xn = Math.max(-1 + CHEV.margin + (CHEV.w / 2) / r, tx - CHEV.gap);   // east of the terminator, inside the disk
+    if (xn >= tx) return hide('no room east of the terminator');
+    const x = cx + xn * r, y = cy;
+    return {
+      visible: true, waxing, tone: waxing ? 'pale' : 'dark', dir: 'east',
+      x, y, termX: cx + tx * r,
+      points: [[x + CHEV.w / 2, y - CHEV.h / 2], [x - CHEV.w / 2, y], [x + CHEV.w / 2, y + CHEV.h / 2]],
+    };
+  }
+
   // Everything the page needs for one instant.
   function state(date, lat, lon, table) {
     let posFn = position, coarse = false;
@@ -130,14 +156,16 @@
     const pos = posFn(date, lat, lon);
     const p = pass(date, lat, lon, posFn);
     const ill = illumination(date);
+    const image = table ? chooseImage(ill.fraction, ill.waxing, table) : null;
     return {
       alt: pos.alt, az: pos.az, coarse,
       up: p.up, rise: p.up ? p.start : p.end, set: p.up ? p.end : p.start, pass: p,
       arc: arc(pos.alt, p, date),
       fraction: ill.fraction, phase: ill.phase, waxing: ill.waxing,
-      image: table ? chooseImage(ill.fraction, ill.waxing, table) : null,
+      image,
+      chevron: image === null ? { visible: false, reason: 'no table' } : chevron(date, image, table),
     };
   }
 
-  root.DashMoon = { position, positionSunCalc, illumination, pass, arc, chooseImage, state, ARC };
+  root.DashMoon = { position, positionSunCalc, illumination, pass, arc, chooseImage, chevron, state, ARC };
 }(typeof window !== 'undefined' ? window : globalThis));

@@ -405,7 +405,18 @@ function renderMoon() {
       const src = `img/moon/${String(s.image).padStart(2, '0')}.png`;
       if (img && img.getAttribute('src') !== src) img.setAttribute('src', src);
     }
-    window.dashMoonState = s;   // for debugging and for item 7 (waxing/waning arrow)
+    const chev = document.getElementById('moon-chevron-line');
+    if (chev) {
+      const c = s.chevron;
+      if (c && c.visible) {
+        chev.setAttribute('points', c.points.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' '));
+        chev.setAttribute('class', 'chev ' + c.tone);
+        chev.style.display = '';
+      } else {
+        chev.style.display = 'none';
+      }
+    }
+    window.dashMoonState = s;   // for debugging
   } catch (e) {
     console.warn('Moon model failed, falling back to OWM rise/set:', e);
     updateMoonFallbackOWM();

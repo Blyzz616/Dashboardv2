@@ -33,6 +33,12 @@
   Check: `tools/moon_check.py --full-json <copy of full.json> --gjs-ssh dashboard` (30 days vs DE421; asserts
   drawn-above iff alt>0 outside +-3 min of a crossing, image within 5 pts, correct side). 2026-12-13 result: alt
   median 0.17 deg, rise/set max 3.0 min, image max 4.4 pts. All pass.
+  Waxing/waning chevron (work item 7): a faint "<" on the phase image's equator, 0.06 R east (left) of the drawn
+  terminator. The terminator always moves east; seen from the northern hemisphere that is left in these north-up images, in
+  both phases. Waxing: pale, on the dark side. Waning: dark, on the lit side. Hidden within +-12 h of full/new, and whenever
+  the chosen image has no terminator: the image set jumps 0 -> 7.3 % and 90.9 -> 98.5 %, so in practice about +-1.5 days
+  around full and new (visible ~73 % of a lunation). New intermediate images would close that gap.
+  `tools/moon_check.py` asserts direction, side per the image's own pixels vs skyfield, inside-disk and hiding: all pass.
   Before this: the old arc logic drew the moon below the horizon whenever moonset preceded moonrise on the same day
   (about a third of the time). The images were picked by phase, but their lit area is ~linear in phase (up to 20 pts off).
 - Secrets are loaded from `usr/local/bin/dashboard/config.local.sh` and `var/www/html/php/config.local.php`

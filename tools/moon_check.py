@@ -6,11 +6,17 @@ Runs the dashboard's own JS (js/vendor/suncalc.js + js/moon.js) in gjs at every 
      (except within --tol minutes of a true horizon crossing; the model is good to ~1-2 min there),
   2. the chosen phase image's measured illumination (img/moon/lit.json) is within --illum-tol of the truth,
   3. the image is lit on the correct side (waxing = right, northern hemisphere).
+Waxing/waning chevron (work item 7), checked against the phase image's own pixels:
+  4. it points east (left in these north-up images; the terminator always moves east),
+  5. it sits on the DARK side of the drawn terminator (pale tone) when skyfield says waxing, and on the LIT
+     side (dark tone) when waning,
+  6. it lies inside the disk,
+  7. it is hidden within +-12 h of every true full/new moon (+-3 min tolerance at the boundary).
 Exit status 1 if any assertion fails.
 
   python3 tools/moon_check.py --full-json full.json [--gjs-ssh dashboard] [--days 30] [--start ISO] [--owm-report]
 
-Location comes from full.json (lat/lon) and is never printed. Needs: skyfield (DE421 is downloaded to
+Location comes from full.json (lat/lon) and is never printed. Needs: skyfield, Pillow (DE421 is downloaded to
 --bsp on first use), and gjs either locally or on --gjs-ssh HOST (the dashboard has it).
 """
 import argparse, json, math, os, subprocess, sys
@@ -37,7 +43,7 @@ def run_js(times_ms, lat, lon, table, gjs_ssh):
         '  const s = DashMoon.state(new Date(t), IN.lat, IN.lon, IN.table);',
         '  out(JSON.stringify({t, alt: s.alt, x: s.arc.x, y: s.arc.y, above: s.arc.above, image: s.image,',
         '    fraction: s.fraction, waxing: s.waxing, rise: s.rise && s.rise.valueOf(), set: s.set && s.set.valueOf(),',
-        '    coarse: s.coarse, extreme: s.pass.extreme}));',
+        '    coarse: s.coarse, extreme: s.pass.extreme, chev: s.chevron}));',
         '}',
     ])
     if gjs_ssh:
@@ -126,6 +132,35 @@ def main():
         img = j['image']
         if 0 < img < 50 and not w or 50 < img < 100 and w: side_bad.append((t, img, w))
 
+    # ---- checks 4-7: chevron ----
+    from PIL import Image
+    imgs = {}
+    def luma(img, x, y):
+        if img not in imgs:
+            imgs[img] = Image.open(os.path.join(WEB, 'img', 'moon', f'{img:02d}.png')).convert('RGBA').load()
+        r_, g_, b_, a_ = imgs[img][int(round(x)), int(round(y))]
+        return (r_ + g_ + b_) / 3
+    LIT = 95                                                     # same threshold as tools/moon_images.py
+    disk = table['disk']
+    ft, fv = find_discrete(ts.from_datetime(start - timedelta(days=2)), ts.from_datetime(start + timedelta(days=a.days + 2)),
+                           almanac.moon_phases(eph))
+    syzygy = [(t.utc_datetime(), 'new' if v == 0 else 'full') for t, v in zip(ft, fv) if v in (0, 2)]
+    c_dir, c_side, c_disk, c_hide, shown, hidden_extra = [], [], [], [], 0, {}
+    for t, j, w in zip(times, js, true_wax):
+        c = j['chev']
+        near = min(abs((t - st).total_seconds()) / 3600 for st, _ in syzygy)
+        if c['visible']:
+            shown += 1
+            (xr, yt), (xa, ya), (xb, yb) = c['points']
+            if not (xa < xr and xa < xb and abs(yt - ya) == abs(yb - ya)): c_dir.append((t, c))
+            pix = luma(j['image'], c['x'], c['y'])
+            ok_side = (pix <= LIT and c['tone'] == 'pale') if w else (pix > LIT and c['tone'] == 'dark')
+            if not ok_side: c_side.append((t, j['image'], c['tone'], pix, bool(w)))
+            if any((px - disk['cx']) ** 2 + (py - disk['cy']) ** 2 >= disk['r'] ** 2 for px, py in c['points']): c_disk.append((t, c))
+            if near < 12 - a.tol / 60: c_hide.append((t, near))
+        elif near > 12 + a.tol / 60:
+            hidden_extra[c['reason']] = hidden_extra.get(c['reason'], 0) + 1
+
     fmt = lambda t: t.astimezone(TZ).strftime('%m-%d %H:%M')
     srt = lambda v: sorted(v)
     q = lambda v, p: srt(v)[min(len(v) - 1, int(p * len(v)))]
@@ -144,6 +179,19 @@ def main():
     for t, img, lit, f in i_bad[:10]:
         print(f'      {fmt(t)} image {img:02d} lit {100*lit:.1f}% vs true {100*f:.1f}%')
     print(f'[3] image lit on the correct side: {len(side_bad)} wrong  -> {"PASS" if not side_bad else "FAIL"}')
+    print(f'chevron shown in {shown} of {n} samples; syzygies in range: '
+          + ', '.join(f'{k} {fmt(t)}' for t, k in syzygy if start - timedelta(days=1) <= t <= times[-1] + timedelta(days=1)))
+    if hidden_extra:
+        print('   also hidden outside +-12 h (by design): ' + ', '.join(f'{k}: {v * a.step_min / 60:.0f} h' for k, v in hidden_extra.items()))
+    print(f'[4] chevron points east: {len(c_dir)} wrong  -> {"PASS" if not c_dir else "FAIL"}')
+    print(f'[5] chevron on dark side (pale) when waxing, lit side (dark) when waning, per image pixels: '
+          f'{len(c_side)} wrong  -> {"PASS" if not c_side else "FAIL"}')
+    for t, img, tone, pix, w in c_side[:8]:
+        print(f'      {fmt(t)} image {img:02d} {tone} chevron on luma {pix:.0f}, truth {"waxing" if w else "waning"}')
+    print(f'[6] chevron inside the disk: {len(c_disk)} outside  -> {"PASS" if not c_disk else "FAIL"}')
+    print(f'[7] hidden within +-12 h of full/new: {len(c_hide)} shown  -> {"PASS" if not c_hide else "FAIL"}')
+    for t, near in c_hide[:8]:
+        print(f'      {fmt(t)} shown {near:.1f} h from a syzygy')
 
     if a.owm_report:
         print("\nOWM daily moonrise/moonset vs DE421 (crossing of centre at apparent alt 0), minutes:")
@@ -158,7 +206,7 @@ def main():
                 print(f'  {day} {key:8s} {fmt(o)}  true {fmt(c) if c else "-"}  diff {((o - c).total_seconds() / 60) if c else float("nan"):+.0f}')
             print(f'  {day} moon_phase {d.get("moon_phase")}')
 
-    sys.exit(0 if not (m_out or i_bad or side_bad) else 1)
+    sys.exit(0 if not (m_out or i_bad or side_bad or c_dir or c_side or c_disk or c_hide) else 1)
 
 
 if __name__ == '__main__':
