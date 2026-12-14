@@ -58,8 +58,8 @@
   (size/position changes, `overlaps_clock`, `wider_than_container`, `off_screen`) and any `content: null` records.
 - ~~Deploy prerequisite~~ (done 2026-12-13 10:20 via `deploy/deploy-sync-live.sh`): create `config.local.sh` and `php/config.local.php` on the server before deploying this
   branch. The scripts exit if their config is missing.
-- Rotate the OWM API key (precaution). **In progress:** new key created, waiting for OWM activation; then run
-  `deploy/rotate-owm-key.sh` (branch `owm-key-rotation`). DB credentials are moot now that the DB host is gone.
+- ~~Rotate the OWM API key~~ **done 2026-12-13** (work item 0c): new key installed with `deploy/rotate-owm-key.sh`
+  (PASS), old key deleted at OWM. The key is only in `config.local.sh` (root 600). It was never committed.
 - ~~HTTPS~~ **done 2026-12-13** (cert issuer Let's Encrypt YR1, expires 2027-03-13; certbot.timer renews,
   `certbot renew --dry-run` passed). Setup: branch `https`, `deploy/https-setup.sh`: Let's Encrypt via Cloudflare DNS-01, certbot + certbot.timer,
   token in `/root/.secrets/certbot/cloudflare.ini` (root 600). `http://dashboard.blyzz.com` redirects to https;
