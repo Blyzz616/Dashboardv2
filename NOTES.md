@@ -89,6 +89,15 @@
   OWM `wind_deg` blows from, like a real weathervane); the glyph `c` in `fonts/arrows.ttf` points north at rotate(0).
   Since work item 6, `updateWindDirection()` also rewrites the km/h text from the same `windspd.txt` value (on load
   and every 15 min), so text and wiggle always agree.
+- Holiday markers (work item 8): `php/holidays.php` puts a tiny muted icon after today's date and after each forecast
+  day's date (max 2, name as tooltip). Public set computed in code: BC stats (incl. Good Friday from Easter, Victoria
+  Day, NDTR Sept 30, Canada Day observed Jul 2 when Jul 1 is a Sunday) + Boxing Day, NYE, Halloween, Valentine's,
+  St. Patrick's; no Christmas Eve. Checked 2024-2035 against an independent Python computation: 194/194 match.
+  Personal set: `php/holidays.local.json` (gitignored; jim:www-data 640, edit without sudo; template
+  `holidays.example.json`). Validate: `php /var/www/html/php/holidays.php --check`; list a year: `--year 2027`.
+  `*.local.json` / `*.local.php` are denied over HTTP (`etc/apache2/conf-available/dashboard-private.conf`).
+  Note: today's date header and the markers are rendered by PHP, so after midnight they update on the next reload
+  (6 h meta refresh). Same as the date header before.
 - 7-day forecast (work item 6): date under each day name (`M j`, America/Vancouver, like the day name).
 - ~~`$wind_direction` PHP warning~~ fixed (work item 4): misspelt `$wind_deg`, warned on every render, attribute unused by JS.
 - Stale `/var/log/db_write.log` (about 3 MB) on the server can be archived or deleted.

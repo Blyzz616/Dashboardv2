@@ -277,6 +277,16 @@ body {
   color: #666;
   margin-top: -0.2em;
 }
+/* holiday markers (work item 8): tiny, muted, monochrome */
+.hol-markers { white-space: nowrap; }
+.hol { width: 0.9em; height: 0.9em; margin-left: 0.3em; vertical-align: -0.08em; fill: currentColor; color: #8a8a8a; opacity: 0.8; }
+.date .hol { width: 0.42em; height: 0.42em; margin-left: 0.25em; vertical-align: 0.35em; }
+.hol-maple { color: #a8524a; }
+.hol-heart, .hol-rings { color: #b07a8a; }
+.hol-tree, .hol-shamrock { color: #5f8f62; }
+.hol-pumpkin { color: #b5773a; }
+.hol-cake, .hol-gift, .hol-sparkle, .hol-star { color: #a99a62; }
+
 .condition{
   width: 100%;
 }

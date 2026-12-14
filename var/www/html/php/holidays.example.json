@@ -1,0 +1,13 @@
+{
+  "_help": [
+    "Personal holiday markers for the dashboard. Copy to holidays.local.json (same folder, not in git) and edit.",
+    "One entry per date, repeating every year. date = MM-DD.",
+    "icon = maple, star, heart, tree, gift, pumpkin, shamrock, sparkle, cake, rings, flag, dot (default star).",
+    "Optional since = first year: the name then shows the count, e.g. 'Anniversary (12)'. Feb 29 shows on Feb 28 in other years.",
+    "Check after editing:  php /var/www/html/php/holidays.php --check   (changes show on the next page load)"
+  ],
+  "holidays": [
+    { "date": "04-01", "name": "Example birthday", "icon": "cake" },
+    { "date": "06-15", "name": "Example anniversary", "icon": "rings", "since": 2010 }
+  ]
+}

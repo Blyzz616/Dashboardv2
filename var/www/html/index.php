@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/php/holidays.php';   // holiday markers (work item 8)
 // Prevent caching
 header("Cache-Control: no-cache, must-revalidate"); // HTTP/1.1
 header("Expires: Sat, 26 Jul 1997 05:00:00 GMT"); // Date in the past
@@ -109,6 +110,7 @@ $moonPhaseImage = sprintf('img/moon/%02d.png',
       <?php
         date_default_timezone_set('America/Vancouver');
         echo date("D, M j, Y");
+        echo holiday_markers(date('Y-m-d'));      // today's holiday marker(s), if any
       ?>
       </div>
         <div class="weather-container">
@@ -188,7 +190,7 @@ $moonPhaseImage = sprintf('img/moon/%02d.png',
               $ts = strtotime("+$i day");
               echo "<div class='day-container day-missing'>";
               echo "<div id='dayname-plus$i' class='dayname'>" . date('D', $ts) . "</div>";
-              echo "<div id='daydate-plus$i' class='daydate'>" . date('M j', $ts) . "</div>";
+              echo "<div id='daydate-plus$i' class='daydate'>" . date('M j', $ts) . holiday_markers(date('Y-m-d', $ts)) . "</div>";
               echo "<div id='condition-plus$i' class='condition'><img src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' width='32' height='32' alt=''></div>";
               echo "<div id='min-max-plus$i' class='min-max'>&mdash;</div>";
               echo "</div>";
@@ -219,7 +221,7 @@ $moonPhaseImage = sprintf('img/moon/%02d.png',
                       // Output HTML
                       echo "<div class='day-container'>";
                       echo "<div id='dayname-plus$i' class='dayname'>$dayOfWeek</div>";
-                      echo "<div id='daydate-plus$i' class='daydate'>$dayDate</div>";
+                      echo "<div id='daydate-plus$i' class='daydate'>$dayDate" . holiday_markers(date('Y-m-d', $timestamp)) . "</div>";
                       echo "<div id='condition-plus$i' class='condition'><img src='$iconPath' width='32' height='32'></div>";
                       echo "<div id='min-max-plus$i' class='min-max'>$minTemp&deg; / $maxTemp&deg;</div>";
                       echo "</div>";

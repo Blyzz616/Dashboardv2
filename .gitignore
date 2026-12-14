@@ -37,3 +37,6 @@ deploy/*.sha256
 
 # Screenshot output (~/bin/shot) - runtime, never commit
 var/www/html/shots/
+
+# Personal holiday dates (php/holidays.local.json; template is php/holidays.example.json)
+*.local.json
