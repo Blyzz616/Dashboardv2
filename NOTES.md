@@ -72,6 +72,11 @@
   `current/`, `daily/`, `48h/` files non-atomically. Move them to a private work dir (mktemp -d) and write via temp+mv.
 - Deploy script (repo → server with backup and config check) so live is never hand-edited.
 - Decide fate of `drum.html`.
+- Wind (work item 5): speed shown in km/h (m/s x 3.6, 0 decimals), rendered by PHP at page load only (refreshes on the
+  6 h meta refresh or a reload). The weathervane re-reads `current/winddeg.txt` + `windspd.txt` every 15 min. Its wiggle
+  period is max(0.5, 2 - speed[m/s] x 0.1) s, unchanged. Vane convention: the arrow points INTO the wind (the direction
+  OWM `wind_deg` blows from, like a real weathervane); the glyph `c` in `fonts/arrows.ttf` points north at rotate(0).
+  Possible follow-up: update the speed text in JS together with the vane so text and wiggle can't disagree for hours.
 - ~~`$wind_direction` PHP warning~~ fixed (work item 4): misspelt `$wind_deg`, warned on every render, attribute unused by JS.
 - Stale `/var/log/db_write.log` (about 3 MB) on the server can be archived or deleted.
 - README still describes editing creds in-script. Update it to point at `config.example.*`.
