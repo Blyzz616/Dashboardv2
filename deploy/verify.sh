@@ -18,6 +18,8 @@ done
 c=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/php/config.local.php)
 [[ $c == 403 ]] && echo "config.local.php over HTTP -> 403 (dashboard-private.conf)" || { echo "config.local.php over HTTP -> $c (expected 403)"; fail=1; }
 echo "--- new Apache errors:"
-tail -n +$((START+1)) $ELOG | grep -iE 'php (fatal|parse|warning|notice)|error' | grep -v 'wind_direction' || echo "none (excluding pre-existing \$wind_direction warning)"
-tail -n +$((START+1)) $ELOG | grep -qiE 'php (fatal|parse)|config.local' && fail=1
+# ignore AH01630 "client denied" lines for the path probed on purpose above (expected 403)
+PROBED='AH01630: client denied by server configuration: /var/www/html/php/config\.local\.php'
+tail -n +$((START+1)) $ELOG | grep -vE "$PROBED" | grep -iE 'php (fatal|parse|warning|notice)|error' | grep -v 'wind_direction' || echo "none (excluding pre-existing \$wind_direction warning)"
+tail -n +$((START+1)) $ELOG | grep -vE "$PROBED" | grep -qiE 'php (fatal|parse)|config.local' && fail=1
 echo "RESULT: $([[ $fail -eq 0 ]] && echo PASS || echo FAIL)"

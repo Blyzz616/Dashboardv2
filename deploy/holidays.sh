@@ -48,7 +48,9 @@ want=$(cd $WEB && runuser -u www-data -- php -r 'date_default_timezone_set("Amer
 got=$(grep -o "class='hol hol-" <<<"$page" | wc -l)
 [[ $got == "$want" ]] && ok "$got holiday marker(s) on the page for today + 7 days (expected $want)" || bad "markers on page $got, expected $want"
 grep -q "class='daydate'" <<<"$page" && ! grep -q 'Error:' <<<"$page" && ok "forecast intact" || bad "forecast broken"
-new=$(tail -n +$((L0+1)) $ELOG | grep -iE 'php (fatal|parse|warning|notice)|holidays.local.json')
+# Ignore Apache's AH01630 "client denied" lines for the paths this script probes on purpose (the 403 checks above)
+PROBED='AH01630: client denied by server configuration: /var/www/html/php/(holidays\.local\.json|config\.local\.php)'
+new=$(tail -n +$((L0+1)) $ELOG | grep -vE "$PROBED" | grep -iE 'php (fatal|parse|warning|notice)|holidays.local.json')
 [[ -z $new ]] && ok "no PHP warnings / holiday-file errors" || { bad "messages:"; echo "$new"; }
 echo "RESULT: $([[ $fail -eq 0 ]] && echo PASS || echo FAIL)   (rollback: sudo bash $SRC/deploy/rollback-holidays.sh $BK)"
 exit $fail
