@@ -15,7 +15,7 @@ label=${1:-}
 [[ $label =~ ^[A-Za-z0-9._-]{1,60}$ ]] || { echo "usage: shot <label>   (label: [A-Za-z0-9._-], max 60)" >&2; exit 2; }
 
 DIR=${SHOT_DIR:-/var/www/html/shots}
-URL_BASE=${SHOT_URL_BASE:-http://dashboard.blyzz.com/shots}
+URL_BASE=${SHOT_URL_BASE:-https://dashboard.blyzz.com/shots}
 KEEP=200; INDEX_N=50
 
 # The display and auth file of the logged-in seat0 Xorg (gdm launches it with -auth <file>)

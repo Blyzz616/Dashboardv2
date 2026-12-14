@@ -27,7 +27,7 @@ Runtime output (`json/`, `current/`, `48h/`, `daily/`, generated `img/*.svg`, `s
 Tool: `~/bin/shot <label>` on the dashboard, run as jim over SSH (`ssh jim@dashboard.blyzz.com '~/bin/shot <label>'`).
 It grabs the live X11 root window of the seat0 session (the image actually sent to HDMI-1, 1360x768), not a
 headless render. It refuses blank or wrong-size captures and prints the shot URL. Output goes to
-`http://dashboard.blyzz.com/shots/` (`latest.png`, `index.json`; 200 kept).
+`https://dashboard.blyzz.com/shots/` (`latest.png`, `index.json`; 200 kept).
 
 1. `shot <name>-before`. Look at it and confirm it shows the dashboard, not a lock screen or a dialog.
 2. Make the change (backup → commit → deploy, per the rules above).

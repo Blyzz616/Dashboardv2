@@ -32,8 +32,11 @@
 - ~~Deploy prerequisite~~ (done 2026-12-13 10:20 via `deploy/deploy-sync-live.sh`): create `config.local.sh` and `php/config.local.php` on the server before deploying this
   branch. The scripts exit if their config is missing.
 - Rotate the OWM API key (precaution). DB credentials are moot now that the DB host is gone.
-- HTTPS via Cloudflare DNS-01 (certbot/acme.sh + Cloudflare API token, stored outside the repo).
-- Screenshot capture service for before/after shots of the real display.
+- HTTPS (branch `https`, `deploy/https-setup.sh`): Let's Encrypt via Cloudflare DNS-01, certbot + certbot.timer,
+  token in `/root/.secrets/certbot/cloudflare.ini` (root 600). `http://dashboard.blyzz.com` redirects to https;
+  `http://127.0.0.1/` and `http://localhost/` stay HTTP for the kiosk Firefox. The name has no public DNS record
+  (LAN DNS only), so the site is not exposed to the internet.
+- ~~Screenshot capture service~~ done: `~/bin/shot` (see CLAUDE.md).
 - Deploy script (repo → server with backup and config check) so live is never hand-edited.
 - Moisture tile removal (visual change; waits for the screenshot service). `esp32_ip` stays in config until then.
 - Decide fate of `drum.html`.
