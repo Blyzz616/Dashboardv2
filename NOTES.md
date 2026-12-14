@@ -72,6 +72,7 @@
   `current/`, `daily/`, `48h/` files non-atomically. Move them to a private work dir (mktemp -d) and write via temp+mv.
 - Deploy script (repo → server with backup and config check) so live is never hand-edited.
 - Decide fate of `drum.html`.
+- ~~`$wind_direction` PHP warning~~ fixed (work item 4): misspelt `$wind_deg`, warned on every render, attribute unused by JS.
 - Stale `/var/log/db_write.log` (about 3 MB) on the server can be archived or deleted.
 - README still describes editing creds in-script. Update it to point at `config.example.*`.
 - Improvement ideas: cache-bust the 5-min JSON fetches consistently; replace the yr.sh sleep/delete dance with

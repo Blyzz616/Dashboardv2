@@ -127,7 +127,7 @@ $moonPhaseImage = sprintf('img/moon/%02d.png',
             <div class="mono" id="weather"><?php echo $description; ?></div>
             <table id="weathertab">
               <tr>
-	        <td><span class="weathervane">c</span><br><span id="wind-speed" data-direction="<?php echo $wind_direction; ?>"><?php echo $wind_speed; ?></span> m/s</td>
+	        <td><span class="weathervane">c</span><br><span id="wind-speed" data-direction="<?php echo htmlspecialchars((string) $wind_deg); ?>"><?php echo $wind_speed; ?></span> m/s</td>
               <tr/>
             </table>
           </div>
