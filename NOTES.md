@@ -96,8 +96,11 @@
   Personal set: `php/holidays.local.json` (gitignored; jim:www-data 640, edit without sudo; template
   `holidays.example.json`). Validate: `php /var/www/html/php/holidays.php --check`; list a year: `--year 2027`.
   `*.local.json` / `*.local.php` are denied over HTTP (`etc/apache2/conf-available/dashboard-private.conf`).
-  Note: today's date header and the markers are rendered by PHP, so after midnight they update on the next reload
-  (6 h meta refresh). Same as the date header before.
+  Rollover: `main.js` reloads the page at 00:06 local (after the 00:00/00:05 `call.sh` runs), so the PHP-rendered
+  date header, markers and forecast day names change at midnight (branch `midnight-reload`). Timezones agree: on this
+  box `America/Vancouver` resolves to UTC-7, same as the system zone `America/Vancouver_PCT`. PHP's own default is
+  `America/Denver` (`date.timezone` unset), but index.php sets America/Vancouver before any date output.
+  Verify after the first night: the access log should show Firefox `GET /` at ~00:06.
 - 7-day forecast (work item 6): date under each day name (`M j`, America/Vancouver, like the day name).
 - ~~`$wind_direction` PHP warning~~ fixed (work item 4): misspelt `$wind_deg`, warned on every render, attribute unused by JS.
 - Stale `/var/log/db_write.log` (about 3 MB) on the server can be archived or deleted.

@@ -482,9 +482,23 @@ function updateNightShade() {
   }
 }
 
+// ---- Midnight reload ----
+// The date header, holiday markers and forecast day names are rendered by PHP, so reload the page shortly after
+// local midnight (00:06: the 00:00/00:05 call.sh runs have published the new day's forecast by then).
+function msUntilNextReload(now) {
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 6, 0, 0);
+  if (next <= now) next.setDate(next.getDate() + 1);
+  return next - now;
+}
+
+function scheduleMidnightReload() {
+  setTimeout(() => window.location.reload(), msUntilNextReload(new Date()));
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   updateClock();
   setInterval(updateClock, 1000);
+  scheduleMidnightReload();
 
   // Apply night shade immediately
   updateNightShade();
