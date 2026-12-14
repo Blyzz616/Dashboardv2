@@ -61,14 +61,18 @@ cmp -s "$SRC/home/jim/.config/autostart/dashboard-kiosk.desktop" "$H/.config/aut
 cmp -s "$SRC/home/jim/kiosk/user.js" "$FFDIR/$PROF/user.js" && ok "user.js in profile $PROF" || bad "user.js"
 command -v desktop-file-validate >/dev/null && { desktop-file-validate "$H/.config/autostart/dashboard-kiosk.desktop" && ok "desktop file valid" || bad "desktop file invalid"; }
 
+# kiosk Firefox = a firefox-bin process of jim's whose args contain --kiosk. Its argv[0] is /usr/bin/firefox
+# (the wrapper path), so match the process name and the args separately, not 'firefox-bin.*--kiosk'.
+kiosk_ff() { local p; for p in $(pgrep -u jim -x firefox-bin); do tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | grep -q -- ' --kiosk ' && echo "$p"; done; }
 # --- activate: only if the login greeter is what's on screen ---
 sess=$(loginctl show-seat seat0 -p ActiveSession --value 2>/dev/null)
 suser=$( [[ -n $sess ]] && loginctl show-session "$sess" -p Name --value 2>/dev/null)
 if [[ $fail -eq 0 && ( -z $suser || $suser == gdm ) ]] && ! pgrep -u jim -x firefox-bin >/dev/null; then
   echo "login greeter on screen -> restarting gdm3 to auto-login jim"
   systemctl restart gdm3
-  for _ in $(seq 60); do pgrep -u jim -f 'firefox-bin.*--kiosk' >/dev/null && break; sleep 2; done
-  pgrep -u jim -f 'firefox-bin.*--kiosk' >/dev/null && ok "kiosk Firefox running ($(pgrep -u jim -fc 'firefox-bin.*--kiosk') proc)" || bad "kiosk Firefox did not start within 120 s"
+  for _ in $(seq 60); do [[ -n $(kiosk_ff) ]] && break; sleep 2; done
+  ff=$(kiosk_ff | head -1)
+  [[ -n $ff ]] && ok "kiosk Firefox running (pid $ff, $(tr '\0' ' ' < /proc/$ff/cmdline))" || bad "kiosk Firefox did not start within 120 s"
   sess=$(loginctl show-seat seat0 -p ActiveSession --value); suser=$(loginctl show-session "$sess" -p Name --value)
   [[ $suser == jim ]] && ok "seat0 session is jim (auto-login)" || bad "seat0 session user is '$suser'"
   lt=0
