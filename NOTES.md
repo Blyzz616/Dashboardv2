@@ -107,3 +107,24 @@
 - README still describes editing creds in-script. Update it to point at `config.example.*`.
 - Improvement ideas: cache-bust the 5-min JSON fetches consistently; replace the yr.sh sleep/delete dance with
   an atomic swap.
+
+## Item 9 flare: prototype measurement (2026-12-14, real display, kiosk Firefox, branch `flare`)
+Method: test server on 127.0.0.1:8765 proxies the live page (+ prototype when ?flare=test), new tab per variant,
+15 s settle, 45 s CPU (% of one core; firefox parent + content procs + Xorg + gnome-shell), 5 s frame stats from the page.
+Baseline (no flare): total 142.4 / 140.8 (start/end), live dashboard tab 143.5 -> noise about +-4.
+
+| variant (300 drops/flakes, 12 leaves) | total | delta | fps (target) | draw avg / max ms |
+|---|---|---|---|---|
+| rain 24 fps half-res | 148.5 | +6 | 23.8 (24) | 0.17 / 2 |
+| rain 15 half | 142.1 | 0 | 15.0 | 0.15 / 5 |
+| rain 30 half | 147.0 | +5 | 30.0 | 0.14 / 2 |
+| rain 24 full-res | 142.6 | 0 | 23.8 | 0.15 / 2 |
+| snow 24 half | 141.6 | 0 | 23.9 | 0.13 / 1 |
+| leaves 24 half | 138.3 | -3 | 23.8 | 0.27 / 2 |
+| frost (static) | 133.8 | -8 | - | - |
+| all 24 half | 139.0 | -3 | 23.9 | 0.98 / 3 |
+| all 24 full | 135.7 | -6 | 23.8 | 1.41 / 7 |
+Frame gaps p95 = the frame interval (no late frames). Flare cost is below the measurement noise (<= ~+6).
+Baseline note: the kiosk Firefox parent runs ~85 % (yesterday ~42 % in a 1360x682 non-fullscreen window);
+content procs ~44 % (earlier samplers read 0 for them: /proc stat names with spaces). WebRender low-priority
+workers (SVG rasterisation) dominate. Separate from item 9.

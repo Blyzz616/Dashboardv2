@@ -137,7 +137,7 @@
     const corner = band * 1.5;                              // 18% in the corners at full level
     const rand = seeded(1234);
     // faint haze along the edges
-    const haze = 0.05 + 0.04 * level;
+    const haze = 0.03 + 0.03 * level;
     for (const [x0, y0, x1, y1, rx, ry, rw, rh] of [
       [0, 0, 0, band, 0, 0, W, band], [0, H, 0, H - band, 0, H - band, W, band],
       [0, 0, band, 0, 0, 0, band, H], [W, 0, W - band, 0, W - band, 0, band, H]]) {
@@ -145,9 +145,18 @@
       g.addColorStop(0, `rgba(200,225,255,${haze})`); g.addColorStop(1, 'rgba(200,225,255,0)');
       frostCtx.fillStyle = g; frostCtx.fillRect(rx, ry, rw, rh);
     }
-    // branching crystals grown inward from the edges
+    // branching crystals grown inward from the edges, clipped to the band (an octagon cut-out keeps the centre clear
+    // and lets the corners go deeper: band at the edges, `corner` along the diagonals)
+    frostCtx.save();
+    const c = corner - band;
+    frostCtx.beginPath();
+    frostCtx.rect(0, 0, W, H);
+    frostCtx.moveTo(band + c, band); frostCtx.lineTo(W - band - c, band); frostCtx.lineTo(W - band, band + c);
+    frostCtx.lineTo(W - band, H - band - c); frostCtx.lineTo(W - band - c, H - band); frostCtx.lineTo(band + c, H - band);
+    frostCtx.lineTo(band, H - band - c); frostCtx.lineTo(band, band + c); frostCtx.closePath();
+    frostCtx.clip('evenodd');
     frostCtx.lineCap = 'round';
-    const seeds = Math.round((W + H) * 2 / 26);
+    const seeds = Math.round((W + H) * 2 / 55);              // ~77 on 1360x768
     for (let i = 0; i < seeds; i++) {
       const p = rand() * 2 * (W + H);
       let x, y, a;
@@ -155,19 +164,20 @@
       else if (p < 2 * W) { x = p - W; y = H; a = -Math.PI / 2; }
       else if (p < 2 * W + H) { x = 0; y = p - 2 * W; a = 0; }
       else { x = W; y = p - 2 * W - H; a = Math.PI; }
-      const nearCorner = Math.min(x, W - x) < corner * 2 && Math.min(y, H - y) < corner * 2;
+      const nearCorner = Math.min(x, W - x) < corner && Math.min(y, H - y) < corner;
       const reach = (nearCorner ? corner : band) * (0.5 + 0.5 * rand());
-      branch(x, y, a + (rand() - 0.5) * 0.8, reach, 0, rand, level);
+      branch(x, y, a + (rand() - 0.5) * 0.6, reach, 0, rand, level);
     }
+    frostCtx.restore();
   }
   function branch(x, y, a, len, depth, rand, level) {
-    if (len < 3 || depth > 4) return;
-    const x2 = x + Math.cos(a) * len * 0.55, y2 = y + Math.sin(a) * len * 0.55;
-    frostCtx.strokeStyle = `rgba(215,232,255,${(MAX_DRAWN_ALPHA.frost * (0.45 + 0.55 * level) * (1 - depth * 0.15)).toFixed(3)})`;
-    frostCtx.lineWidth = Math.max(0.5, 1.4 - depth * 0.3);
+    if (len < 4 || depth > 3) return;
+    const x2 = x + Math.cos(a) * len * 0.6, y2 = y + Math.sin(a) * len * 0.6;
+    frostCtx.strokeStyle = `rgba(215,232,255,${(MAX_DRAWN_ALPHA.frost * (0.35 + 0.65 * level) * (1 - depth * 0.2)).toFixed(3)})`;
+    frostCtx.lineWidth = Math.max(0.5, 1.1 - depth * 0.25);
     frostCtx.beginPath(); frostCtx.moveTo(x, y); frostCtx.lineTo(x2, y2); frostCtx.stroke();
-    const n = 2 + (rand() < 0.4 ? 1 : 0);
-    for (let k = 0; k < n; k++) branch(x2, y2, a + (rand() - 0.5) * 1.6, len * (0.45 + rand() * 0.2), depth + 1, rand, level);
+    const n = rand() < 0.5 ? 2 : 1;
+    for (let k = 0; k < n; k++) branch(x2, y2, a + (rand() - 0.5) * 1.4, len * (0.4 + rand() * 0.15), depth + 1, rand, level);
   }
 
   // ---------- particles ----------
