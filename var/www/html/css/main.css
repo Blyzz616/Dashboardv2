@@ -278,7 +278,7 @@ body {
   margin-top: -0.2em;
 }
 /* holiday markers (work item 8): tiny, muted, monochrome */
-.hol-markers { white-space: nowrap; }
+.hol-markers { display: inline-block; width: 0; white-space: nowrap; }   /* zero-width: dates stay centred, icon hangs right */
 .hol { width: 0.9em; height: 0.9em; margin-left: 0.3em; vertical-align: -0.08em; fill: currentColor; color: #8a8a8a; opacity: 0.8; }
 .date .hol { width: 0.42em; height: 0.42em; margin-left: 0.25em; vertical-align: 0.35em; }
 .hol-maple { color: #a8524a; }
