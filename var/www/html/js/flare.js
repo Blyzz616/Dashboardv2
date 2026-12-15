@@ -22,7 +22,11 @@
   // Thresholds (approved): frost at <= 0 C; leaves at >= 36 km/h sustained or >= 54 km/h gusts (10 / 15 m/s).
   const FROST_C = 0, FROST_FULL_C = -10, LEAF_WIND = 10, LEAF_GUST = 15, LEAF_FULL = 20;
   const RAIN_ICONS = /^(09|10|11)/, SNOW_ICONS = /^13/, RAIN_DESC = /rain|drizzle|shower|thunder/i, SNOW_DESC = /snow|sleet/i;
-  const MAX_DRAWN_ALPHA = { rain: 0.18, snow: 0.35, leaves: 0.35 };
+  const MAX_DRAWN_ALPHA = { snow: 0.35, leaves: 0.35 };
+  // Rain look (rain only; the global intensity knob scales count/speed, not this). Widths are CSS px: the canvas is
+  // drawn at half resolution, so width 1 is a 0.5-px canvas line, i.e. a faint 2-px smear on screen after scaling.
+  // alpha: [lo, hi] per streak, drawn in 3 buckets (3 strokes per frame); len: [lo, hi] px before the speed factor.
+  const RAIN = { width: 2, alpha: [0.17, 0.26], len: [10, 20], rgb: '190,205,225' };  // 3x (2026-12-14); 1x was width 1, alpha .10-.18, len 8-16, 170,190,215
   // Frost image opacity: FROST_MIN at 0 C .. FROST_MAX at FROST_FULL_C; changes fade over FROST_FADE_S seconds and are
   // ignored below FROST_STEP (so a 0.1 C wobble doesn't start a new fade every 5 min).
   const FROST_MIN = 0.15, FROST_MAX = 0.5, FROST_FADE_S = 180, FROST_STEP = 0.02;
@@ -139,7 +143,7 @@
   function newDrop(anywhere) {
     const sp = 0.6 + want.rain * 0.6;
     return { x: rnd(-W * 0.2, W * 1.2), y: anywhere ? rnd(-H, H) : rnd(-60, -10),
-             v: rnd(420, 700) * sp, len: rnd(8, 16) * sp, a: rnd(0.10, MAX_DRAWN_ALPHA.rain) };
+             v: rnd(420, 700) * sp, len: rnd(RAIN.len[0], RAIN.len[1]) * sp, a: rnd(0, 1) };
   }
   function newFlake(anywhere) {
     return { x: rnd(0, W), y: anywhere ? rnd(-H, H) : rnd(-20, -4), v: rnd(25, 60), r: rnd(0.8, 1.6),
@@ -177,9 +181,10 @@
   function draw(tx) {
     fctx.clearRect(0, 0, W, H);
     if (drops.length) {                                     // all streaks in 3 alpha buckets = 3 strokes per frame
-      fctx.lineWidth = 1;
-      for (const [lo, hi, al] of [[0, 0.13, 0.11], [0.13, 0.16, 0.145], [0.16, 1, 0.18]]) {
-        fctx.strokeStyle = `rgba(170,190,215,${al})`;
+      fctx.lineWidth = RAIN.width;
+      for (let b = 0; b < 3; b++) {
+        const lo = b / 3, hi = b === 2 ? 2 : (b + 1) / 3;              // d.a is 0..1: the streak's place in RAIN.alpha
+        fctx.strokeStyle = `rgba(${RAIN.rgb},${(RAIN.alpha[0] + (RAIN.alpha[1] - RAIN.alpha[0]) * (b + 0.5) / 3).toFixed(3)})`;
         fctx.beginPath();
         for (const d of drops) if (d.a >= lo && d.a < hi) { fctx.moveTo(d.x, d.y); fctx.lineTo(d.x - d.len * tx, d.y - d.len); }
         fctx.stroke();
