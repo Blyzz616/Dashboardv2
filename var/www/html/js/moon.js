@@ -128,7 +128,10 @@
   }
 
   // Chevron in image pixels (table.disk / table.term_x from tools/moon_images.py). Points east (left).
-  const CHEV = { gap: 0.06, h: 7, w: 4, margin: 0.05 };          // gap/margin in disk radii, size in image px
+  // Size: CHEV_SCALE x the original 7x4 px (item 11: the 1x one was too small to read at viewing distance).
+  // gap/margin in disk radii, size in image px. The gap grows with the size so the arms never reach the terminator.
+  const CHEV_SCALE = 2;
+  const CHEV = { gap: 0.06, h: 7 * CHEV_SCALE, w: 4 * CHEV_SCALE, margin: 0.05 };
   function chevron(date, image, table) {
     const hide = (reason) => ({ visible: false, reason });
     if (!table || !table.disk || !Array.isArray(table.term_x)) return hide('no image geometry');
@@ -139,8 +142,12 @@
     if (tx === null || tx === undefined) return hide('image has no terminator');
     const waxing = illumination(date).waxing;
     const { cx, cy, r } = table.disk;
-    const xn = Math.max(-1 + CHEV.margin + (CHEV.w / 2) / r, tx - CHEV.gap);   // east of the terminator, inside the disk
-    if (xn >= tx) return hide('no room east of the terminator');
+    // The drawn terminator is a half-ellipse through the poles: at height dy it sits at tx*sqrt(1-(dy/r)^2), i.e. closer
+    // to the centre than at the equator when tx > 0. Keep the arm tips (dy = h/2) >= 0.03 r east of it there.
+    const dy = (CHEV.h / 2) / r, tipLimit = (tx > 0 ? tx * Math.sqrt(Math.max(0, 1 - dy * dy)) : tx) - 0.03;
+    const xe = Math.min(tx - CHEV.gap, tipLimit - (CHEV.w / 2) / r);           // east of the terminator
+    const xn = Math.max(-1 + CHEV.margin + (CHEV.w / 2) / r, xe);              // ... and inside the disk
+    if (xn >= tx || xn + (CHEV.w / 2) / r > tipLimit + 1e-9) return hide('no room east of the terminator');
     const x = cx + xn * r, y = cy;
     return {
       visible: true, waxing, tone: waxing ? 'pale' : 'dark', dir: 'east',

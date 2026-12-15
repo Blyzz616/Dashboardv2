@@ -8,7 +8,7 @@ Runs the dashboard's own JS (js/vendor/suncalc.js + js/moon.js) in gjs at every 
   3. the image is lit on the correct side (waxing = right, northern hemisphere).
 Waxing/waning chevron (work item 7), checked against the phase image's own pixels:
   4. it points east (left in these north-up images; the terminator always moves east),
-  5. it sits on the DARK side of the drawn terminator (pale tone) when skyfield says waxing, and on the LIT
+  5. it sits (apex and both arm tips; luma -1 in the report = they straddle it) on the DARK side of the drawn terminator (pale tone) when skyfield says waxing, and on the LIT
      side (dark tone) when waning,
   6. it lies inside the disk,
   7. it is hidden within +-12 h of every true full/new moon (+-3 min tolerance at the boundary).
@@ -153,8 +153,10 @@ def main():
             shown += 1
             (xr, yt), (xa, ya), (xb, yb) = c['points']
             if not (xa < xr and xa < xb and abs(yt - ya) == abs(yb - ya)): c_dir.append((t, c))
-            pix = luma(j['image'], c['x'], c['y'])
-            ok_side = (pix <= LIT and c['tone'] == 'pale') if w else (pix > LIT and c['tone'] == 'dark')
+            # apex and both arm tips (item 11: a bigger chevron must not reach across the drawn terminator)
+            lum = [luma(j['image'], px, py) for px, py in [(c['x'], c['y']), (xr, yt), (xb, yb)]]
+            pix = lum[0] if all((v <= LIT) == (lum[0] <= LIT) for v in lum) else -1
+            ok_side = pix >= 0 and ((pix <= LIT and c['tone'] == 'pale') if w else (pix > LIT and c['tone'] == 'dark'))
             if not ok_side: c_side.append((t, j['image'], c['tone'], pix, bool(w)))
             if any((px - disk['cx']) ** 2 + (py - disk['cy']) ** 2 >= disk['r'] ** 2 for px, py in c['points']): c_disk.append((t, c))
             if near < 12 - a.tol / 60: c_hide.append((t, near))
@@ -184,7 +186,7 @@ def main():
     if hidden_extra:
         print('   also hidden outside +-12 h (by design): ' + ', '.join(f'{k}: {v * a.step_min / 60:.0f} h' for k, v in hidden_extra.items()))
     print(f'[4] chevron points east: {len(c_dir)} wrong  -> {"PASS" if not c_dir else "FAIL"}')
-    print(f'[5] chevron on dark side (pale) when waxing, lit side (dark) when waning, per image pixels: '
+    print(f'[5] chevron (apex + arm tips) on dark side (pale) when waxing, lit side (dark) when waning, per image pixels: '
           f'{len(c_side)} wrong  -> {"PASS" if not c_side else "FAIL"}')
     for t, img, tone, pix, w in c_side[:8]:
         print(f'      {fmt(t)} image {img:02d} {tone} chevron on luma {pix:.0f}, truth {"waxing" if w else "waning"}')
