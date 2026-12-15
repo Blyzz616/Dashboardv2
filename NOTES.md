@@ -59,7 +59,7 @@
   `/var/lib/dashboard/layout.jsonl`. Exclude `reason=selftest` (deploy-script test records). Use `content` /
   `content_overflow` (the drawn meteogram; live since 2026-12-13 17:59). The `overflow` box flags are always true: the
   `<object>` is the SVG's intrinsic 782x391 and its lower 139 px is transparent padding over the clock row.
-  Baseline (17:59): content 764x265 at y=26..291. That is already 15 px below the top row's bottom (276), so
+  **Superseded by the item 13 baseline below (2026-12-15 09:57).** Old baseline (17:59): content 764x265 at y=26..291. That is already 15 px below the top row's bottom (276), so
   `taller_than_row` is true normally, with 5 px clear of the clock row (296). Report deviations from this baseline
   (size/position changes, `overlaps_clock`, `wider_than_container`, `off_screen`) and any `content: null` records.
 - ~~Deploy prerequisite~~ (done 2026-12-13 10:20 via `deploy/deploy-sync-live.sh`): create `config.local.sh` and `php/config.local.php` on the server before deploying this
@@ -190,3 +190,13 @@ from a pinned commit.
 - Mocks: https://dashboard.blyzz.com/shots/20261214-224233-meteogram-mock-current.png ,
   -224142-meteogram-mock-b, -224157-meteogram-mock-a, -224213-meteogram-mock-c (same URL pattern).
   Mock (a) at the 743-px column: content 726x233 at y 31..264, no content_overflow flags.
+- **2b baseline since item 13 (deploy 2026-12-15 09:56:58, `meteogram-plot.sh`):** `svg.viewBox` "0 0 782 250",
+  container 782 wide: `object` 782x250 at y=24, `content` 759x246 at x=550, y=26..272. Inside the top row (bottom 276),
+  24 px clear of the clock row (296); all `content_overflow` and `overflow` flags false. The drawing now scales with
+  the column, so a narrower column (743 px when the left text is long) gives about 0.95x: mock 726x233 at y=31..264.
+  Report deviations from these two; any `taller_than_row`/`overlaps_clock`/`off_screen` is now a real regression.
+  Before: https://dashboard.blyzz.com/shots/20261215-095658-meteogram-before.png
+  After: https://dashboard.blyzz.com/shots/20261215-095826-meteogram-after.png
+- Deploy-check pitfall: under `set -o pipefail`, `curl URL | grep -q PATTERN` fails at random once the body is bigger
+  than the 64 KB pipe buffer (grep exits at the first match, curl gets EPIPE, exit 23): 11/40 on yr.svg (116 KB).
+  meteogram-plot.sh's only FAIL was this; the served file was correct. Fetch to a file, then grep.

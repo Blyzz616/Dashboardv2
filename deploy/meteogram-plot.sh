@@ -40,7 +40,10 @@ S="/*[local-name()='svg']"; G="$S/*[local-name()='g']"
 [[ $(xmlstarlet sel -t -v "count($G/*[local-name()='g'])" "$SVG") == 3 ]] && ok "3 groups (days, hours, plot): wind panel gone" || bad "group count"
 n=$(xmlstarlet sel -t -v "count(//*[@transform='scale(1 1.6)'])" "$SVG"); [[ $n -ge 100 ]] && ok "$n plot elements stretched 1.6x" || bad "stretched elements: $n"
 ls -A /var/www/html/img | grep -q '^\.yr\.' && bad "yr.sh temp dir left behind" || ok "no yr.sh temp leftovers"
-curl -s http://127.0.0.1/img/yr.svg | grep -q 'viewBox="0 0 782 250"' && ok "served yr.svg is the new one" || bad "served yr.svg"
+# Fetch to a file first: with pipefail, 'curl | grep -q' fails at random on a file this size (116 KB > the 64 KB pipe
+# buffer): grep exits at the first match and curl gets EPIPE (exit 23). That was the 2026-12-15 'FAIL served yr.svg'.
+curl -sf -o "$REF/served.svg" http://127.0.0.1/img/yr.svg && grep -q 'viewBox="0 0 782 250"' "$REF/served.svg" \
+  && ok "served yr.svg is the new one" || bad "served yr.svg"
 
 # --- reload the kiosk page and wait for its layout record (work item 2b) ---
 DISPLAY=; XAUTHORITY=; env_line=$(runuser -u jim -- /home/jim/bin/shot --env) && eval "$env_line"
