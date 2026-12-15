@@ -416,3 +416,9 @@ body {
 .flare-frost.loaded {
   background-image: url(../img/flare/frost.png);
 }
+
+/* Kiosk: no mouse pointer over the page (item 12). Applies once the pointer moves; unclutter-xfixes (started by
+   ~/bin/dashboard-kiosk) covers the time before that. */
+html, body, body * {
+  cursor: none !important;
+}
