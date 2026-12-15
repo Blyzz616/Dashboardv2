@@ -382,3 +382,37 @@ body {
 #sunrise-line {
   z-index: 980;
 }
+
+/* Weather flare (item 9): layers behind all content, see js/flare.js */
+.flare-layer {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: -1;
+  pointer-events: none;
+}
+
+/* Frost: a static image (transparent centre), stretched to the screen; flare.js sets only its opacity.
+   The image is fetched only once flare.js adds .loaded (first frost). */
+/* Thin the frost behind text near the edges (checked on shots at -3 / -10 C): each layer keeps only part of the frost
+   (alpha at its centre) and fades back to full frost; layers multiply (intersect). Positions are % of the 1360x768 screen:
+   - date: 'Mon, Dec 14': centre 150,47 px, radius 170x42 px, 45% frost kept
+   - sun dial: sunrise time: centre 71,639 px, radius 85x34 px, 15% frost kept
+   - meteogram: top-right day/hour labels: centre 1180,48 px, radius 210x30 px, 25% frost kept
+   - meteogram: right axis numbers: centre 1300,160 px, radius 40x140 px, 25% frost kept */
+.flare-frost {
+  opacity: 0;
+  background: no-repeat 0 0 / 100% 100%;
+  mask-image:
+    radial-gradient(12.5% 5.47% at 11.03% 6.12%, rgba(0,0,0,0.45) 55%, #000 100%),
+    radial-gradient(6.25% 4.43% at 5.22% 83.2%, rgba(0,0,0,0.15) 55%, #000 100%),
+    radial-gradient(15.44% 3.91% at 86.76% 6.25%, rgba(0,0,0,0.25) 55%, #000 100%),
+    radial-gradient(2.94% 18.23% at 95.59% 20.83%, rgba(0,0,0,0.25) 55%, #000 100%);
+  mask-repeat: no-repeat;
+  mask-size: 100% 100%;
+  mask-composite: intersect;
+}
+.flare-frost.loaded {
+  background-image: url(../img/flare/frost.png);
+}

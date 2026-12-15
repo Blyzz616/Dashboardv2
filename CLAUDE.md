@@ -22,6 +22,10 @@ Runtime output (`json/`, `current/`, `48h/`, `daily/`, generated `img/*.svg`, `s
 4. **Screenshots for every visual change.** Capture the real display (not a desktop browser approximation)
    before and after; attach both to the commit/PR.
 5. **Do not push, rewrite history, or rotate/touch secrets without explicit approval from the owner.**
+6. **Deploy scripts install from a pinned commit**, never the working tree: `git show <TARGET>:<path>` into a temp dir,
+   install from there, verify live == TARGET. Drift checks compare live against a pinned BASE commit the same way.
+   (2026-12-14: holiday-centre.sh installed from the working tree while the deploy copy had branch flare checked out,
+   so live main.css got flare's version.)
 
 ## Screenshot procedure (every visual change)
 Tool: `~/bin/shot <label>` on the dashboard, run as jim over SSH (`ssh jim@dashboard.blyzz.com '~/bin/shot <label>'`).

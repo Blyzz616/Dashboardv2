@@ -101,6 +101,8 @@ $moonPhaseImage = sprintf('img/moon/%02d.png',
   <meta http-equiv="refresh" content="21600"> <!-- 6 hours in seconds -->
 </head>
 <body>
+  <div id="flare-frost" class="flare-layer flare-frost" aria-hidden="true"></div>
+  <canvas id="flare-fx" class="flare-layer" aria-hidden="true"></canvas>
   <div class="shade"></div>
   <div class="dashboard">
     <div class="top-row">
@@ -254,5 +256,6 @@ $moonPhaseImage = sprintf('img/moon/%02d.png',
   <script src="js/vendor/suncalc.js?v=<?php echo @filemtime(__DIR__ . '/js/vendor/suncalc.js'); ?>"></script>
   <script src="js/moon.js?v=<?php echo @filemtime(__DIR__ . '/js/moon.js'); ?>"></script>
   <script src="js/main.js?v=<?php echo @filemtime(__DIR__ . '/js/main.js'); ?>"></script>
+  <script src="js/flare.js?v=<?php echo @filemtime(__DIR__ . '/js/flare.js'); ?>"></script>
 </body>
 </html>

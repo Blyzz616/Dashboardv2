@@ -108,6 +108,39 @@
 - Improvement ideas: cache-bust the 5-min JSON fetches consistently; replace the yr.sh sleep/delete dance with
   an atomic swap.
 
+## Item 9 flare: prototype measurement (2026-12-14, real display, kiosk Firefox, branch `flare`)
+Method: test server on 127.0.0.1:8765 proxies the live page (+ prototype when ?flare=test), new tab per variant,
+15 s settle, 45 s CPU (% of one core; firefox parent + content procs + Xorg + gnome-shell), 5 s frame stats from the page.
+Baseline (no flare): total 142.4 / 140.8 (start/end), live dashboard tab 143.5 -> noise about +-4.
+
+| variant (300 drops/flakes, 12 leaves) | total | delta | fps (target) | draw avg / max ms |
+|---|---|---|---|---|
+| rain 24 fps half-res | 148.5 | +6 | 23.8 (24) | 0.17 / 2 |
+| rain 15 half | 142.1 | 0 | 15.0 | 0.15 / 5 |
+| rain 30 half | 147.0 | +5 | 30.0 | 0.14 / 2 |
+| rain 24 full-res | 142.6 | 0 | 23.8 | 0.15 / 2 |
+| snow 24 half | 141.6 | 0 | 23.9 | 0.13 / 1 |
+| leaves 24 half | 138.3 | -3 | 23.8 | 0.27 / 2 |
+| frost (static) | 133.8 | -8 | - | - |
+| all 24 half | 139.0 | -3 | 23.9 | 0.98 / 3 |
+| all 24 full | 135.7 | -6 | 23.8 | 1.41 / 7 |
+Frame gaps p95 = the frame interval (no late frames). Flare cost is below the measurement noise (<= ~+6).
+Baseline note: the kiosk Firefox parent runs ~85 % (yesterday ~42 % in a 1360x682 non-fullscreen window);
+content procs ~44 % (earlier samplers read 0 for them: /proc stat names with spaces). WebRender low-priority
+workers (SVG rasterisation) dominate. Separate from item 9.
+
+Frost v3 (2026-12-14): the procedural crystals are replaced by Jim's image `img/flare/frost.png` (source 1672x941,
+box-resampled to 1360x768 with premultiplied alpha; transparent centre). Static, behind all content; only its opacity
+changes: 0 above 0 C, 0.15 at 0 C .. 0.5 at -10 C, 180 s fade, changes < 0.02 ignored. Fetched only once frost is on.
+Readability on shots at -3 / -10 C: sunrise time (sun dial) and the meteogram's top-right hour labels + right axis
+numbers were lost at -10; the date was degraded; the moon was fine. A CSS mask (4 soft ellipses, 15-45 % frost kept)
+fixes these. Shots: 20261214-113720-flare-frostimg-none, -113825-..-m3, -113931-..-m10 (unmasked),
+20261214-114448-flare-frostmask-m3, -114554-flare-frostmask-m10 (masked).
+CPU (total, % of one core): no flare 145.2 / 138.9 / 135.1; unmasked -3 141.2, -10 134.6; masked -3 136.7, -10 140.3
+-> no measurable cost.
+Data fix: currently.json (call.sh) has a top-level `icon` and `weather` = description; flare.js read `weather.icon`,
+so rain/snow from the icon never fired. Now reads `icon`, and also the description (rain|drizzle|shower|thunder, snow|sleet).
+
 ## Kiosk mode (branch `kiosk`, deploy/kiosk.sh)
 - 2026-12-14 08:09 the box rebooted and sat at the GDM greeter: there was no auto-login and the kiosk session had
   always been started by hand. kiosk.sh adds GDM auto-login (jim), `~/bin/dashboard-kiosk` (Firefox `--kiosk`,
@@ -121,3 +154,11 @@
   remote desktop off; Firefox uses its own store. Only a manually started Brave or the keyring SSH agent would
   prompt. If a prompt ever shows up on the screen: disable whatever asks, or (last resort) give the login keyring an
   empty password (secrets then unencrypted at rest).
+
+## Deploy-copy mix-up (2026-12-14)
+holiday-centre.sh ran at 13:13 (PASS) after the deploy copy had been switched to branch flare. It installed main.css from
+the working tree, so live main.css = flare 2f56011 = 58e7b1e + the flare rules. Those rules are inert until index.php
+has the flare elements (still 58e7b1e). The holiday-centre change itself is correct (after shot 20261214-131442).
+flare.sh's drift check (BASE 58e7b1e) aborted on it. Fix: flare.sh installs from the pinned TARGET 2f56011 and accepts
+live == BASE or == TARGET; rollback-flare.sh restores BASE by git show. New rule in CLAUDE.md: deploy scripts install
+from a pinned commit.
