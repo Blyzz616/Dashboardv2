@@ -1,10 +1,53 @@
 # NOTES
 
-## Current state (2026-12-13)
-- Live site: Apache + PHP on Pop!_OS 22.04, docroot `/var/www/html`, HTTP only.
+## Current state (2026-12-15) — start here
+**Live == `main`.** Checked 2026-12-15 10:10: all 149 deployable files in `main` (`var/www/html`, `usr/local/bin/dashboard`,
+`home/jim/bin`, `home/jim/.config`, `etc`) are byte-identical to the server. The owner's work queue is empty: every item
+handed over so far is done and merged (last: 11 moon chevron 2x, 12 hidden pointer, rain 3x, 13 meteogram without the
+wind panel). No branch is pending; new work starts from `main`.
+
+Box and access
+- Pop!_OS 22.04, GNOME 42 on **X11**, Apache 2.4 + PHP 8.1, docroot `/var/www/html`. Screen HDMI-1 1360x768.
+- Reach it as `ssh dashboard` (jim@dashboard.blyzz.com). jim has **no passwordless sudo**: anything root is a deploy
+  script the owner runs (`sudo bash ~/dashboard-deploy/Dashboardv2/deploy/<x>.sh`). Never install packages yourself;
+  give the owner the apt command.
+- `https://dashboard.blyzz.com` (LAN DNS only, Let's Encrypt via Cloudflare DNS-01); the kiosk itself uses `http://127.0.0.1/`.
+- Kiosk: GDM auto-login jim on display `:0`, `~/bin/dashboard-kiosk` (autostart) runs Firefox `--kiosk` and
+  `unclutter-xfixes --timeout 1` (journal tag `dashboard-kiosk`). Escape hatch: `touch ~/.config/dashboard-kiosk.off`.
+- **Night shade 22:00–06:00** (`main.js updateNightShade`): the screen is ~black, `shot` refuses blank captures, flare
+  doesn't animate. Take before/after shots in daytime.
+
+How work is done (see CLAUDE.md rules 1–6)
+- One item at a time: branch off the previous item's branch → `~/bin/shot <item>-before` → change, commit (secret grep),
+  push → **pinned-commit deploy script** `deploy/<item>.sh` (+ `rollback-<item>.sh`): `git show BASE/TARGET:path` into a temp
+  dir, drift check live == BASE, backup to `~/backups/<item>-<TS>`, install, verify, `RESULT: PASS/FAIL` → owner runs it
+  with sudo → hard reload the kiosk (`eval "$(~/bin/shot --env)"; xdotool search --name "Dashboard — Mozilla Firefox"
+  windowactivate --sync key ctrl+shift+r`), confirm the new `?v=` asset in the Apache access log, wait ~10 s →
+  `shot <item>-after` → report both URLs → merge into `main` (`--no-ff`), push.
+- Deploy copy on the server: `~/dashboard-deploy/Dashboardv2` (owned by jim; `git fetch` + checkout the item branch there).
+  Its checked-out branch doesn't matter for installs (pinned commits). Dry-run a script's pre-checks as jim by stripping
+  the EUID check and `runuser`, cutting it at the backup step, and running the copy **inside** `deploy/` (SRC = dirname/..).
+- Look/feel choices: mock them on the real display in a **test tab**: a tiny Python proxy on 127.0.0.1:87xx serves the live
+  page with the variant swapped in and swallows POSTs (keeps the 2b log clean), `firefox --new-tab` it, `shot`, close with
+  ctrl+w on the tab's window title. Hide the night shade in the tab with injected CSS if needed. (The old proxies in
+  `~/flare-test` were deleted 2026-12-15; recreate as needed.)
+- Shell checks in deploy scripts: under `pipefail` don't `curl | grep -q` bodies > 64 KB (false FAIL, see Item 13).
+
+Front end at a glance
+- Top row: date + holiday markers, temperature/description/wind vane, meteogram (`img/yr.svg`, item 13 format). Clock row.
+  Bottom row: sun dial, 7-day forecast with dates, moon (position/phase/chevron, `js/moon.js`).
+- Weather flare behind all content (`js/flare.js`, `php/flare.php`; off switch `php/flare.local.json {"enabled":false}` or
+  `?flare=off`; test mode `?flare=test&effect=rain|snow|leaves|frost&intensity=0..1&temp=-3`): frost image by temperature,
+  rain 3x (`RAIN` constant), snow, leaves. Leaves are still at the original subtle level; the owner is judging them live
+  in wind alerts.
+- Monitors: 2b meteogram layout log `/var/lib/dashboard/layout.jsonl` (baseline in "Item 13" below);
+  `tools/moon_check.py` (moon vs DE421), `tools/cursor_check.py` (X cursor image).
+
+Data and backend
 - Data flow (root crontab, every 5 min):
   - `call.sh` → OpenWeatherMap One Call 3.0 → `json/`, `current/`, `48h/`, `daily/`; gnuplot `graphs/graph.plot` → `img/forecast.svg`; posts current conditions to Graylog (GELF HTTP).
-  - `yr.sh` → yr.no meteogram → validated → restyled with xmlstarlet/sed → validated → atomic `mv` to `img/yr.svg`.
+  - `yr.sh` → yr.no meteogram → validated → restyled with xmlstarlet/sed (wind panel dropped, plot stretched 1.6x,
+    viewBox; item 13) → validated → atomic `mv` to `img/yr.svg`.
     On any failure the last good `yr.svg` stays (logged as `dashboard-yr` in the journal). The old `sleep 270; rm yr.svg`
     is gone (branch `meteogram`). Before that, a page load in the last ~30 s of each 5-min cycle got a 404 and showed no
     meteogram at all (seen 2026-12-13 17:39:52).
@@ -55,7 +98,8 @@
   4-decimal lat/lon in committed `json/full.json`. Treat both as burned.
 
 ## Open items
-- **REMINDER 2026-12-14 ~18:00 PCT: collect the 24 h meteogram overflow report** (work item 2b) from
+- ~~REMINDER 2026-12-14 ~18:00 PCT: collect the 24 h meteogram overflow report~~ **done 2026-12-14** (840 records, no content
+  overflow at 1360x768; the overlaps_clock flags were all from shortened non-fullscreen viewports). Original note (work item 2b) from
   `/var/lib/dashboard/layout.jsonl`. Exclude `reason=selftest` (deploy-script test records). Use `content` /
   `content_overflow` (the drawn meteogram; live since 2026-12-13 17:59). The `overflow` box flags are always true: the
   `<object>` is the SVG's intrinsic 782x391 and its lower 139 px is transparent padding over the clock row.
@@ -80,7 +124,7 @@
   invalid reads, publish() 0/97. `index.php` now renders a missing/invalid `plusN.json` as day name + date + "—".
 - `call.sh` still uses about 15 fixed-name files in `/tmp` as root (gnuplot inputs, not web-visible). Move them to a private
   work dir (mktemp -d).
-- Deploy script (repo → server with backup and config check) so live is never hand-edited.
+- ~~Deploy script (repo → server with backup and config check)~~ done: one pinned-commit script per item in `deploy/`.
 - Decide fate of `drum.html`.
 - Wind (work item 5): speed shown in km/h (m/s x 3.6, 0 decimals), rendered by PHP at page load only (refreshes on the
   6 h meta refresh or a reload). The weathervane re-reads `current/winddeg.txt` + `windspd.txt` every 15 min. Its wiggle
@@ -104,8 +148,7 @@
 - ~~`$wind_direction` PHP warning~~ fixed (work item 4): misspelt `$wind_deg`, warned on every render, attribute unused by JS.
 - Stale `/var/log/db_write.log` (about 3 MB) on the server can be archived or deleted.
 - README still describes editing creds in-script. Update it to point at `config.example.*`.
-- Improvement ideas: cache-bust the 5-min JSON fetches consistently; replace the yr.sh sleep/delete dance with
-  an atomic swap.
+- Improvement idea: cache-bust the 5-min JSON fetches consistently. (~~yr.sh sleep/delete dance~~ replaced by an atomic swap.)
 
 ## Item 9 flare: prototype measurement (2026-12-14, real display, kiosk Firefox, branch `flare`)
 Method: test server on 127.0.0.1:8765 proxies the live page (+ prototype when ?flare=test), new tab per variant,
