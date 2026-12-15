@@ -43,8 +43,8 @@ ls -A /var/www/html/img | grep -q '^\.yr\.' && bad "yr.sh temp dir left behind" 
 curl -s http://127.0.0.1/img/yr.svg | grep -q 'viewBox="0 0 782 250"' && ok "served yr.svg is the new one" || bad "served yr.svg"
 
 # --- reload the kiosk page and wait for its layout record (work item 2b) ---
-env_line=$(runuser -u jim -- /home/jim/bin/shot --env) && eval "$env_line"
-w=$(runuser -u jim -- env DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" xdotool search --name "Dashboard — Mozilla Firefox" | head -1)
+DISPLAY=; XAUTHORITY=; env_line=$(runuser -u jim -- /home/jim/bin/shot --env) && eval "$env_line"
+w=$([[ -n $DISPLAY ]] && runuser -u jim -- env DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" xdotool search --name "Dashboard — Mozilla Firefox" | head -1)
 if [[ -n $w ]]; then
   runuser -u jim -- env DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" xdotool windowactivate --sync "$w" key --clearmodifiers ctrl+shift+r
   for _ in $(seq 20); do
