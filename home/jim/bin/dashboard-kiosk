@@ -15,6 +15,16 @@ gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type 'no
 gsettings set org.gnome.desktop.notifications show-banners false
 xset s off s noblank -dpms 2>/dev/null
 
+# Hide the mouse pointer (item 12). The page's CSS cursor:none only applies after the pointer moves over it, so a
+# freshly started session/page still shows the arrow; unclutter-xfixes hides it from the start and again after 1 s idle.
+# (apt package unclutter-xfixes; without it only the CSS applies.)
+if command -v unclutter-xfixes >/dev/null; then
+  pgrep -u "$(id -u)" -x unclutter-xfixes >/dev/null || unclutter-xfixes --timeout 1 --jitter 2 --start-hidden --fork \
+    && log "unclutter-xfixes running" || log "unclutter-xfixes failed to start"
+else
+  log "unclutter-xfixes not installed; pointer hidden by the page CSS only"
+fi
+
 # Wait (up to 2 min) for Apache so Firefox doesn't open on an error page
 for _ in $(seq 60); do curl -fsS -o /dev/null --max-time 2 "$URL" && break; sleep 2; done
 
