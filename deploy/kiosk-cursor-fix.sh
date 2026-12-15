@@ -29,21 +29,20 @@ fail=0; ok() { echo "ok   $*"; }; bad() { echo "FAIL $*"; fail=1; }
 cmp -s "$REF/t/$LAU" "/$LAU" && ok "/$LAU == $TARGET" || bad "/$LAU != $TARGET"
 cmp -s "$REF/t/$CSS" "/$CSS" && ok "/$CSS == $TARGET (cursor:none, unchanged)" || bad "/$CSS"
 ok "unclutter-startup not installed, no Xsession hook"
-# start it in the running session exactly as the launcher does (the launcher does this at every login from now on)
+# Start it in the running session exactly as the launcher does (the launcher does this at every login from now on),
+# and trace its X requests from just after start: it must send XFixes HideCursor (opcode 138, minor 29 = \x8a\x1d)
+# about 1 s later with no pointer motion. (xdotool's XTEST motion doesn't wake unclutter, so ShowCursor can't be
+# triggered from here; a real mouse movement shows the pointer, 1 s still hides it again.)
 pkill -u jim -f '^unclutter-xfixes( |$)'; sleep 0.5
-runuser -u jim -- bash -c 'eval "$(/home/jim/bin/shot --env)"; unclutter-xfixes --timeout 1 --fork'; sleep 0.5
-pids=$(pgrep -u jim -f '^unclutter-xfixes( |$)')
-[[ $(wc -w <<<"$pids") == 1 ]] && ok "exactly one unclutter-xfixes: $(tr '\0' ' ' < /proc/$pids/cmdline)" || bad "unclutter-xfixes instances: '$pids'"
-# evidence it hides: trace its X requests while the pointer moves, then stays still for 2 s.
-# Expect ShowCursor (XFixes 138/30 = \x8a\x1e) on the motion, then HideCursor (138/29 = \x8a\x1d) about 1 s later.
-if [[ -n $pids ]] && command -v strace >/dev/null; then
-  timeout 4 strace -p "$pids" -xx -s 16 -e trace=writev -o "$REF/tr" 2>/dev/null & ST=$!; sleep 0.7
-  runuser -u jim -- bash -c 'eval "$(/home/jim/bin/shot --env)"; xdotool mousemove 900 300; sleep 0.2; xdotool mousemove 1359 767'
-  wait $ST
-  grep -q '"\\x8a\\x1d' "$REF/tr" && ok "unclutter sent HideCursor after 1 s without motion" || bad "no HideCursor seen ($(grep -c writev "$REF/tr" 2>/dev/null) X requests traced)"
-else
-  echo "note: strace not available, HideCursor not traced"
+runuser -u jim -- bash -c 'eval "$(/home/jim/bin/shot --env)"; unclutter-xfixes --timeout 1 --fork'
+pid=; for _ in $(seq 20); do pid=$(pgrep -u jim -f '^unclutter-xfixes( |$)' | head -1); [[ -n $pid ]] && break; sleep 0.02; done
+if [[ -n $pid ]] && command -v strace >/dev/null; then
+  timeout 2.5 strace -p "$pid" -xx -s 16 -e trace=writev -o "$REF/tr" 2>/dev/null
+  grep -q '"\\x8a\\x1d' "$REF/tr" && ok "unclutter sent HideCursor ~1 s after start, no motion" \
+    || bad "no HideCursor traced ($(grep -c writev "$REF/tr" 2>/dev/null) X requests in 2.5 s; attach may have been late: re-run)"
 fi
+sleep 0.5; pids=$(pgrep -u jim -f '^unclutter-xfixes( |$)')
+[[ $(wc -w <<<"$pids") == 1 ]] && ok "exactly one unclutter-xfixes: $(tr '\0' ' ' < /proc/$pids/cmdline)" || bad "unclutter-xfixes instances: '$pids'"
 echo "next: reboot; the pointer must not show once the dashboard is up"
 echo "RESULT: $([[ $fail -eq 0 ]] && echo PASS || echo FAIL)   (rollback: sudo bash $SRC/deploy/rollback-kiosk-cursor.sh)"
 exit $fail
