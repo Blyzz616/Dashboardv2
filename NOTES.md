@@ -59,7 +59,7 @@
   `/var/lib/dashboard/layout.jsonl`. Exclude `reason=selftest` (deploy-script test records). Use `content` /
   `content_overflow` (the drawn meteogram; live since 2026-12-13 17:59). The `overflow` box flags are always true: the
   `<object>` is the SVG's intrinsic 782x391 and its lower 139 px is transparent padding over the clock row.
-  Baseline (17:59): content 764x265 at y=26..291. That is already 15 px below the top row's bottom (276), so
+  **Superseded by the item 13 baseline below (2026-12-15 09:57).** Old baseline (17:59): content 764x265 at y=26..291. That is already 15 px below the top row's bottom (276), so
   `taller_than_row` is true normally, with 5 px clear of the clock row (296). Report deviations from this baseline
   (size/position changes, `overlaps_clock`, `wider_than_container`, `off_screen`) and any `content: null` records.
 - ~~Deploy prerequisite~~ (done 2026-12-13 10:20 via `deploy/deploy-sync-live.sh`): create `config.local.sh` and `php/config.local.php` on the server before deploying this
@@ -72,8 +72,7 @@
   `http://127.0.0.1/` and `http://localhost/` stay HTTP for the kiosk Firefox. The name has no public DNS record
   (LAN DNS only), so the site is not exposed to the internet.
 - ~~Screenshot capture service~~ done: `~/bin/shot` (see CLAUDE.md).
-- `yr.svg` has `width="782" height="391"` but no `viewBox`, so it cannot scale to its box. Likely oversize cause;
-  confirm with the 2b log before changing anything (visual change).
+- ~~`yr.svg` has no `viewBox`~~ fixed in work item 13 (branch `meteogram-plot`): see "Item 13" below.
 - ~~Non-atomic writes~~ fixed 2026-12-13 (branch `atomic-writes`): every web-visible `call.sh` output (`json/`, `current/`,
   `48h/`, `daily/`, gnuplot's `img/forecast.svg`) goes through `publish()`: temp file in the same dir, then `mv`.
   Owner/mode are kept and empty output is refused. `currently.json` is fully built (jq + 2 sed edits) before it is published.
@@ -177,3 +176,27 @@ from a pinned commit.
 - A cursor hidden by XFixesHideCursor still reports its image via XFixesGetCursorImage: the unclutter part is
   verified by tracing its HideCursor request, and by eye after a reboot.
 
+## Item 13: meteogram without the wind panel (2026-12-14)
+- `yr.sh` deletes every group after the temperature/precipitation panel (found by its `temperature-curve-gradient`):
+  the wind graph and the wind-direction arrow row. If the panel isn't found, the run fails and the last good yr.svg stays.
+- The plot is stretched 1.6x vertically (option (a) of three mocked on the real display; (b) = remove only, leaves
+  ~85 px empty; (c) = scale the whole panel, squashes text and icons). Lines/bars/curve get `scale(1 1.6)` +
+  `vector-effect="non-scaling-stroke"`; text and icons keep their size and are only moved.
+- `viewBox="0 0 782 250"`, `height="250"`: the SVG now scales to its column. Before, with no viewBox, it was drawn 1:1
+  and **clipped on the right** whenever the left column's text (e.g. "MODERATE RAIN") narrowed the column to 743 px
+  (2b log: 782/781/743 alternating on 2026-12-14); the right precip axis was cut off. Note the 2b monitor's `content`
+  numbers assumed scaling, so for those records they were 0.95x the real (clipped) drawing.
+- The `<object>` is no longer 782x391 with transparent padding over the clock row; its box now fits the top row.
+- Mocks: https://dashboard.blyzz.com/shots/20261214-224233-meteogram-mock-current.png ,
+  -224142-meteogram-mock-b, -224157-meteogram-mock-a, -224213-meteogram-mock-c (same URL pattern).
+  Mock (a) at the 743-px column: content 726x233 at y 31..264, no content_overflow flags.
+- **2b baseline since item 13 (deploy 2026-12-15 09:56:58, `meteogram-plot.sh`):** `svg.viewBox` "0 0 782 250",
+  container 782 wide: `object` 782x250 at y=24, `content` 759x246 at x=550, y=26..272. Inside the top row (bottom 276),
+  24 px clear of the clock row (296); all `content_overflow` and `overflow` flags false. The drawing now scales with
+  the column, so a narrower column (743 px when the left text is long) gives about 0.95x: mock 726x233 at y=31..264.
+  Report deviations from these two; any `taller_than_row`/`overlaps_clock`/`off_screen` is now a real regression.
+  Before: https://dashboard.blyzz.com/shots/20261215-095658-meteogram-before.png
+  After: https://dashboard.blyzz.com/shots/20261215-095826-meteogram-after.png
+- Deploy-check pitfall: under `set -o pipefail`, `curl URL | grep -q PATTERN` fails at random once the body is bigger
+  than the 64 KB pipe buffer (grep exits at the first match, curl gets EPIPE, exit 23): 11/40 on yr.svg (116 KB).
+  meteogram-plot.sh's only FAIL was this; the served file was correct. Fetch to a file, then grep.

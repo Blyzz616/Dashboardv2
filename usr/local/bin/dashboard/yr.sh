@@ -48,6 +48,29 @@ sed -i 's/c3d0d8/444444/g' "$WORK/final.svg"
 sed -i 's/56616c\"/662222\" stroke-dasharray=\"4, 3\"/g' "$WORK/final.svg"
 sed -i -E '/\.(location-header|served-by-header|legend-label)[[:space:]]*\{/,/\}/d' "$WORK/final.svg"
 sed -i -E 's/#ffffff/transparent/' "$WORK/final.svg"
+
+# Work item 13: drop the wind panel (wind graph + direction-arrow row) and stretch the temperature/precipitation plot
+# into the freed height. The plot panel is the group that holds the temperature-curve gradient; everything after it
+# is the wind panel. Lines, precip bars and the curve are scaled vertically by STRETCH (strokes stay 1-2 px via
+# non-scaling-stroke; the curve's userSpaceOnUse gradient scales with it). Text and weather icons keep their size and
+# only move: labels y*STRETCH, icons by their bottom edge ((y+24)*STRETCH-24) so they stay on the curve.
+# A viewBox makes the SVG scale to its column (it was clipped on the right when the column was < 782 px wide) and
+# crops it to VIEW_H, which fits the top row (252 px) at full width.
+STRETCH=1.6; VIEW_H=250
+S="/*[local-name()='svg']"; G="$S/*[local-name()='g']"
+PANEL="$G/*[local-name()='g'][.//*[local-name()='linearGradient'][@id='temperature-curve-gradient']]"
+[[ $(xmlstarlet sel -t -v "count($PANEL)" "$WORK/final.svg" 2>/dev/null) == 1 ]] \
+  || fail "temperature/precipitation panel not found (yr.no layout changed?)"
+xmlstarlet ed \
+  -d "$G/*[local-name()='g'][preceding-sibling::*[local-name()='g'][.//*[local-name()='linearGradient'][@id='temperature-curve-gradient']]]" \
+  -s "$PANEL/*[local-name()='line' or local-name()='rect' or local-name()='path']" -t attr -n transform -v "scale(1 $STRETCH)" \
+  -s "$PANEL/*[local-name()='line' or local-name()='path']" -t attr -n vector-effect -v non-scaling-stroke \
+  -u "$PANEL/*[local-name()='text']/@y" -x ". * $STRETCH" \
+  -u "$PANEL/*[local-name()='svg']/@y" -x "(. + 24) * $STRETCH - 24" \
+  -s "$S" -t attr -n viewBox -v "0 0 782 $VIEW_H" -u "$S/@height" -v "$VIEW_H" \
+  "$WORK/final.svg" > "$WORK/stretched.svg" || fail "xmlstarlet wind-panel/stretch edit failed"
+mv -f "$WORK/stretched.svg" "$WORK/final.svg"
+[[ $(xmlstarlet sel -t -v "count($G/*[local-name()='g'])" "$WORK/final.svg") == 3 ]] || fail "expected 3 groups (days, hours, plot) after the edit"
 valid_svg "$WORK/final.svg" 10000 || fail "transformed SVG failed validation"
 
 chown www-data:www-data "$WORK/raw.svg" "$WORK/final.svg"
