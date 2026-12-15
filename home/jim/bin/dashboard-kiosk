@@ -15,11 +15,12 @@ gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type 'no
 gsettings set org.gnome.desktop.notifications show-banners false
 xset s off s noblank -dpms 2>/dev/null
 
-# Hide the mouse pointer (item 12). The page's CSS cursor:none only applies after the pointer moves over it, so a
-# freshly started session/page still shows the arrow; unclutter-xfixes hides it from the start and again after 1 s idle.
-# (apt package unclutter-xfixes; without it only the CSS applies.)
+# Hide the mouse pointer (item 12). The page's CSS cursor:none only applies after the pointer moves over the page, so
+# a fresh session/page still shows the arrow. unclutter-xfixes hides it after 1 s without motion, including right after
+# it starts (1.5 has no --start-hidden; verified: XFixes HideCursor sent 1.0 s after start with no motion).
+# This launcher is the ONLY place unclutter is started: unclutter-startup (Xsession hook) must not be installed.
 if command -v unclutter-xfixes >/dev/null; then
-  pgrep -u "$(id -u)" -f '^unclutter-xfixes( |$)' >/dev/null || unclutter-xfixes --timeout 1 --jitter 2 --start-hidden --fork \
+  pgrep -u "$(id -u)" -f '^unclutter-xfixes( |$)' >/dev/null || unclutter-xfixes --timeout 1 --fork \
     && log "unclutter-xfixes running" || log "unclutter-xfixes failed to start"
 else
   log "unclutter-xfixes not installed; pointer hidden by the page CSS only"

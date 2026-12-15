@@ -162,3 +162,18 @@ has the flare elements (still 58e7b1e). The holiday-centre change itself is corr
 flare.sh's drift check (BASE 58e7b1e) aborted on it. Fix: flare.sh installs from the pinned TARGET 2f56011 and accepts
 live == BASE or == TARGET; rollback-flare.sh restores BASE by git show. New rule in CLAUDE.md: deploy scripts install
 from a pinned commit.
+
+## Item 12: mouse pointer (2026-12-14)
+- tools/cursor_check.py reads the cursor image via XFixes (shots never contain the cursor). CSS cursor:none hides it
+  once the pointer moves over the page; a freshly loaded page with no motion still shows the arrow (Firefox applies
+  the page cursor only on a mouse event) -> after a reboot it would show. So: CSS + unclutter-xfixes.
+- jammy's unclutter-xfixes 1.5 has no --start-hidden (first deploy FAILed on it). Not needed: strace shows XFixes
+  HideCursor (opcode 138, minor 29) 1.0 s after start with no motion.
+- One mechanism only: ~/bin/dashboard-kiosk starts `unclutter-xfixes --timeout 1 --fork`. apt's Recommends pulled in
+  unclutter-startup (/etc/X11/Xsession.d/90unclutter runs `/usr/bin/unclutter -idle 1 -root` = unclutter-xfixes,
+  legacy options accepted) -> it would start a second instance at every login. Purged; the launcher is in the repo,
+  logs to the journal, and the deploy verifies it. Cost: the pointer can show for the first ~4 s of a login
+  (autostart delay 3 s + 1 s idle), before the dashboard is up anyway.
+- A cursor hidden by XFixesHideCursor still reports its image via XFixesGetCursorImage: the unclutter part is
+  verified by tracing its HideCursor request, and by eye after a reboot.
+
