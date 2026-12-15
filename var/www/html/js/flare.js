@@ -26,7 +26,7 @@
   // Rain look (rain only; the global intensity knob scales count/speed, not this). Widths are CSS px: the canvas is
   // drawn at half resolution, so width 1 is a 0.5-px canvas line, i.e. a faint 2-px smear on screen after scaling.
   // alpha: [lo, hi] per streak, drawn in 3 buckets (3 strokes per frame); len: [lo, hi] px before the speed factor.
-  const RAIN = { width: 1, alpha: [0.10, 0.18], len: [8, 16], rgb: '170,190,215' };
+  const RAIN = { width: 2, alpha: [0.17, 0.26], len: [10, 20], rgb: '190,205,225' };  // 3x (2026-12-14); 1x was width 1, alpha .10-.18, len 8-16, 170,190,215
   // Frost image opacity: FROST_MIN at 0 C .. FROST_MAX at FROST_FULL_C; changes fade over FROST_FADE_S seconds and are
   // ignored below FROST_STEP (so a 0.1 C wobble doesn't start a new fade every 5 min).
   const FROST_MIN = 0.15, FROST_MAX = 0.5, FROST_FADE_S = 180, FROST_STEP = 0.02;
