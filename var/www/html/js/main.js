@@ -189,34 +189,11 @@ function splitFlapEffect(newDescription) {
   }, totalTime + descriptionLength * stepInterval); // Adjusted to account for longer texts
 }
 
-// Function to update weather description
-function updateWeatherDescription() {
-  fetch('../current/weather.txt') // Replace with the correct URL or endpoint
-    .then(response => {
-      if (!response.ok) {
-        throw new Error('Network response was not ok');
-      }
-      return response.text();
-    })
-    .then(description => {
-      splitFlapEffect(description.trim());
-    })
-    .catch(error => {
-      console.error('Error fetching weather description:', error);
-    });
-}
-
 // Initial alert check
 fetchAlerts();
 
 // Set interval to check for alert message every hour
 setInterval(fetchAlerts, 3600000); // Check every hour (3600000 milliseconds)
-
-// Initial weather description update
-updateWeatherDescription();
-
-// Set interval to update weather description every 15 minutes
-setInterval(updateWeatherDescription, 900000); // 900000 milliseconds = 15 minutes
 
 function updateWindDirection() {
   Promise.all([
@@ -437,21 +414,70 @@ function initMoon() {
     .finally(() => { renderMoon(); setInterval(renderMoon, 60000); });
 }
 
-function fetchTemperatureAndUpdate() {
-  fetch('../current/temp.txt')
+// ---- Current conditions ----
+// PHP renders the first paint; this refreshes every current-conditions field from the same file
+// (json/currently.json) every 5 min: temperature, humidity, UVI (value + colour), description, icon, sun times.
+// Wind (text + vane) is updateWindDirection(). A missing/invalid field keeps what is on screen.
+let sunTimes = null;          // { rise, set } in ms
+let conditionsRuns = 0;
+const FLAP_EVERY = 3;         // split-flap the description when it changes, and on every 3rd run (15 min) anyway
+
+// Same output as PHP's number_format(v, 1): halves round away from zero, no "-0.0"
+function fixed1(v) {
+  const n = Math.round(Math.abs(v) * 10 + 1e-9) / 10;
+  return (v < 0 && n > 0 ? '-' : '') + n.toFixed(1);
+}
+
+// Same limits as getUviClass() in index.php
+function uviClass(uvi) {
+  if (uvi < 3) return 'uvi-low';
+  if (uvi < 6) return 'uvi-moderate';
+  if (uvi < 8) return 'uvi-high';
+  if (uvi < 11) return 'uvi-very-high';
+  return 'uvi-extreme';
+}
+
+function setSunTimes(riseSec, setSec) {
+  if (!(riseSec > 0 && setSec > riseSec)) return;
+  sunTimes = { rise: riseSec * 1000, set: setSec * 1000 };
+  for (const [id, sec] of [['sunrise-time', riseSec], ['sunset-time', setSec]]) {
+    const el = document.getElementById(id);
+    el.setAttribute('data-timestamp', String(sec));
+    el.textContent = new Date(sec * 1000).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Vancouver' });
+  }
+  updateSunPosition(sunTimes.rise, sunTimes.set);
+}
+
+function renderCurrentConditions(c) {
+  if (Number.isFinite(c.temp)) document.querySelector('.temp').textContent = `${fixed1(c.temp)}°`;
+  if (Number.isFinite(c.humidity)) document.getElementById('humidity').textContent = String(c.humidity);
+  if (Number.isFinite(c.uvi)) {
+    const uvi = document.getElementById('uvi');
+    uvi.textContent = fixed1(c.uvi);
+    uvi.className = uviClass(c.uvi);
+  }
+  if (/^\d\d[dn]$/.test(c.icon)) {
+    const icon = document.getElementById('weather-icon'), href = `img/weather/icon/${c.icon}.svg`;
+    const XLINK = 'http://www.w3.org/1999/xlink';
+    if (icon.getAttributeNS(XLINK, 'href') !== href) icon.setAttributeNS(XLINK, 'xlink:href', href);
+  }
+  const description = typeof c.weather === 'string' ? c.weather.trim() : '';
+  if (description) {
+    const changed = document.getElementById('weather').textContent.trim() !== description;
+    if (changed || conditionsRuns % FLAP_EVERY === 0) splitFlapEffect(description);
+  }
+  setSunTimes(c.sunrise, c.sunset);
+  conditionsRuns++;
+}
+
+function updateCurrentConditions() {
+  fetch('../json/currently.json', { cache: 'no-store' })
     .then(response => {
-      if (!response.ok) {
-        throw new Error('Network response was not ok');
-      }
-      return response.text();
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.json();
     })
-    .then(temp => {
-      const formattedTemp = parseFloat(temp).toFixed(1);
-      document.getElementById('temp').textContent = `${formattedTemp}°`;
-    })
-    .catch(error => {
-      console.error('Error fetching temperature:', error);
-    });
+    .then(renderCurrentConditions)
+    .catch(error => console.error('Error updating current conditions:', error));
 }
 
 function updateNightShade() {
@@ -506,40 +532,24 @@ document.addEventListener('DOMContentLoaded', () => {
   // Recheck every 5 minutes in case of time change
   setInterval(updateNightShade, 300000);
 
-  // Initial sunrise and sunset times from PHP-rendered HTML
-  const sunriseTimestamp = parseInt(document.getElementById('sunrise-time').getAttribute('data-timestamp'), 10) * 1000;
-  const sunsetTimestamp = parseInt(document.getElementById('sunset-time').getAttribute('data-timestamp'), 10) * 1000;
-
-  // Convert timestamps to local time and update the SVG elements
-  const sunriseDate = new Date(sunriseTimestamp);
-  const sunsetDate = new Date(sunsetTimestamp);
-
-  // These are the time labels for sunrise and sunset
-  const sunriseLocalTime = sunriseDate.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Vancouver' });
-  const sunsetLocalTime = sunsetDate.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Vancouver' });
-
-  document.getElementById('sunrise-time').textContent = sunriseLocalTime;
-  document.getElementById('sunset-time').textContent = sunsetLocalTime;
-
-  // Update sun position initially and every minute
-  updateSunPosition(sunriseTimestamp, sunsetTimestamp);
-  setInterval(() => {
-    updateSunPosition(sunriseTimestamp, sunsetTimestamp);
-  }, 60000); // Update sun position every minute
+  // Sun times from the PHP-rendered HTML; updateCurrentConditions() refreshes them. Sun position every minute.
+  setSunTimes(parseInt(document.getElementById('sunrise-time').getAttribute('data-timestamp'), 10),
+              parseInt(document.getElementById('sunset-time').getAttribute('data-timestamp'), 10));
+  setInterval(() => { if (sunTimes) updateSunPosition(sunTimes.rise, sunTimes.set); }, 60000);
 
   // Moon position + phase image, computed in the browser every minute (OWM rise/set only as fallback)
   initMoon();
 
-  // Fetch temperature initially and every 5 minutes
-  fetchTemperatureAndUpdate();
-  setInterval(fetchTemperatureAndUpdate, 300000); // Fetch temperature every 5 minutes (300000 milliseconds)
+  // Current conditions initially and every 5 minutes (the call.sh cycle)
+  updateCurrentConditions();
+  setInterval(updateCurrentConditions, 300000);
 
   // Update the forecast image every 5 minutes
   setInterval(updateForecastImage, 300000); // 300000 milliseconds = 5 minutes
   initForecastLayoutMonitor();
 
-  // Set an interval to update the wind direction every 15 minutes (900000 milliseconds)
-  setInterval(updateWindDirection, 900000); // 900000 ms = 15 minutes
+  // Wind text + vane every 5 minutes as well
+  setInterval(updateWindDirection, 300000);
 
   updateWindDirection();
 
