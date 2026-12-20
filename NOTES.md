@@ -126,12 +126,17 @@ Data and backend
   work dir (mktemp -d).
 - ~~Deploy script (repo → server with backup and config check)~~ done: one pinned-commit script per item in `deploy/`.
 - Decide fate of `drum.html`.
-- Wind (work item 5): speed shown in km/h (m/s x 3.6, 0 decimals), rendered by PHP at page load only (refreshes on the
-  6 h meta refresh or a reload). The weathervane re-reads `current/winddeg.txt` + `windspd.txt` every 15 min. Its wiggle
+- Current conditions (branch `current-refresh`, 2026-12-20): `main.js updateCurrentConditions()` refreshes temperature, humidity,
+  UVI, description, icon and sun times from `json/currently.json` every 5 min; wind text + vane every 5 min too (was 15).
+  Before: icon/humidity/UVI were PHP-only and the temperature refresh looked up a non-existent `id="temp"`.
+  Still PHP-only: the 7-day forecast's icons and min/max (stale up to 6 h, until the 00:06 / 6 h reload). Date, day names and
+  holiday markers are PHP-only too but only change at midnight (reload at 00:06). Alerts are polled by JS hourly.
+  Known mismatch: `call.sh` takes the icon from `.current` but the description from `.hourly[0]`, so they can disagree.
+- Wind (work item 5): speed shown in km/h (m/s x 3.6, 0 decimals), first painted by PHP. The weathervane re-reads `current/winddeg.txt` + `windspd.txt` every 5 min. Its wiggle
   period is max(0.5, 2 - speed[m/s] x 0.1) s, unchanged. Vane convention: the arrow points INTO the wind (the direction
   OWM `wind_deg` blows from, like a real weathervane); the glyph `c` in `fonts/arrows.ttf` points north at rotate(0).
   Since work item 6, `updateWindDirection()` also rewrites the km/h text from the same `windspd.txt` value (on load
-  and every 15 min), so text and wiggle always agree.
+  and every 5 min), so text and wiggle always agree.
 - Holiday markers (work item 8): `php/holidays.php` puts a tiny muted icon after today's date and after each forecast
   day's date (max 2, name as tooltip). Public set computed in code: BC stats (incl. Good Friday from Easter, Victoria
   Day, NDTR Sept 30, Canada Day observed Jul 2 when Jul 1 is a Sunday) + Boxing Day, NYE, Halloween, Valentine's,
