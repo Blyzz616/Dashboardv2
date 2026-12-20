@@ -22,11 +22,15 @@
   // Thresholds (approved): frost at <= 0 C; leaves at >= 36 km/h sustained or >= 54 km/h gusts (10 / 15 m/s).
   const FROST_C = 0, FROST_FULL_C = -10, LEAF_WIND = 10, LEAF_GUST = 15, LEAF_FULL = 20;
   const RAIN_ICONS = /^(09|10|11)/, SNOW_ICONS = /^13/, RAIN_DESC = /rain|drizzle|shower|thunder/i, SNOW_DESC = /snow|sleet/i;
-  const MAX_DRAWN_ALPHA = { snow: 0.35, leaves: 0.35 };
+  const MAX_DRAWN_ALPHA = { leaves: 0.35 };
   // Rain look (rain only; the global intensity knob scales count/speed, not this). Widths are CSS px: the canvas is
   // drawn at half resolution, so width 1 is a 0.5-px canvas line, i.e. a faint 2-px smear on screen after scaling.
   // alpha: [lo, hi] per streak, drawn in 3 buckets (3 strokes per frame); len: [lo, hi] px before the speed factor.
   const RAIN = { width: 2, alpha: [0.17, 0.26], len: [10, 20], rgb: '190,205,225' };  // 3x (2026-12-14); 1x was width 1, alpha .10-.18, len 8-16, 170,190,215
+  // Snow look (snow only; count and fall speed are not set here). r: [lo, hi] flake radius in CSS px; alpha: [lo, hi] per
+  // flake, drawn in 3 buckets (3 fills per frame). Keep alpha[1] <= 0.46: a flake then never gets brighter than the
+  // #777 text. These are the original 1x values (same area and alpha as the old squares of half-width 0.8-1.6).
+  const SNOW = { r: [0.9, 1.8], alpha: [0.28, 0.28], rgb: '225,232,240' };
   // Frost image opacity: FROST_MIN at 0 C .. FROST_MAX at FROST_FULL_C; changes fade over FROST_FADE_S seconds and are
   // ignored below FROST_STEP (so a 0.1 C wobble doesn't start a new fade every 5 min).
   const FROST_MIN = 0.15, FROST_MAX = 0.5, FROST_FADE_S = 180, FROST_STEP = 0.02;
@@ -146,8 +150,8 @@
              v: rnd(420, 700) * sp, len: rnd(RAIN.len[0], RAIN.len[1]) * sp, a: rnd(0, 1) };
   }
   function newFlake(anywhere) {
-    return { x: rnd(0, W), y: anywhere ? rnd(-H, H) : rnd(-20, -4), v: rnd(25, 60), r: rnd(0.8, 1.6),
-             ph: rnd(0, 6.28), a: rnd(0.15, MAX_DRAWN_ALPHA.snow) };
+    return { x: rnd(0, W), y: anywhere ? rnd(-H, H) : rnd(-20, -4), v: rnd(25, 60), r: rnd(SNOW.r[0], SNOW.r[1]),
+             ph: rnd(0, 6.28), a: rnd(0, 1) };
   }
   const LEAF_COLOURS = ['107,90,58', '90,74,46', '79,90,52', '110,70,48'];
   function newLeaf(anywhere) {
@@ -191,10 +195,13 @@
       }
     }
     if (flakes.length) {
-      fctx.fillStyle = 'rgba(225,232,240,0.28)';
-      fctx.beginPath();
-      for (const f of flakes) fctx.rect(f.x - f.r, f.y - f.r, f.r * 2, f.r * 2);
-      fctx.fill();
+      for (let b = 0; b < 3; b++) {
+        const lo = b / 3, hi = b === 2 ? 2 : (b + 1) / 3;              // f.a is 0..1: the flake's place in SNOW.alpha
+        fctx.fillStyle = `rgba(${SNOW.rgb},${(SNOW.alpha[0] + (SNOW.alpha[1] - SNOW.alpha[0]) * (b + 0.5) / 3).toFixed(3)})`;
+        fctx.beginPath();
+        for (const f of flakes) if (f.a >= lo && f.a < hi) { fctx.moveTo(f.x + f.r, f.y); fctx.arc(f.x, f.y, f.r, 0, 6.2832); }
+        fctx.fill();
+      }
     }
     for (const l of leaves) {
       fctx.save(); fctx.translate(l.x, l.y); fctx.rotate(l.rot); fctx.scale(1, 0.55 + 0.45 * Math.cos(l.ph));
