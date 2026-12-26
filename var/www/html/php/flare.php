@@ -7,7 +7,7 @@
 header('Content-Type: application/json');
 header('Cache-Control: no-store');
 $out = ['enabled' => true, 'max_fps' => 24, 'resolution' => 0.5, 'intensity' => 1,
-        'effects' => ['frost' => true, 'rain' => true, 'snow' => true, 'leaves' => true]];
+        'effects' => ['frost' => true, 'rain' => true, 'snow' => true, 'leaves' => true, 'clock' => true]];
 $f = __DIR__ . '/flare.local.json';
 $j = is_readable($f) ? json_decode((string) file_get_contents($f), true) : null;
 if (is_array($j)) {

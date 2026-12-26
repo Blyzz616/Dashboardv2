@@ -7,17 +7,19 @@
  * - No loop at all when nothing animated is active, when the page is hidden, or while the night shade is on.
  * - Off switches: php/flare.local.json ("enabled": false, re-read every 5 min) and ?flare=off.
  * - Self-throttle: if frames run long or late, halve the frame rate; below 6 fps switch the animation off.
+ * - #flare-front (clock interaction, see below): rain beads and packed snow caps on the clock digits, drawn just over
+ *   the clock (z-index 50: under the night shade and alerts). Off switch: "effects": { "clock": false }.
  *
  * Test mode (prototype / measurements): ?flare=test&effect=rain|snow|leaves|frost|all&fps=24&res=0.5&intensity=1
  * forces the effect(s) at the given intensity and ignores the weather data; &temp=-3 sets the frost level from a
- * temperature instead (no fade in test mode).
+ * temperature instead (no fade in test mode). Clock interaction is on in test mode too (&clockfx=0 switches it off).
  */
 (function () {
   'use strict';
 
   const DEFAULTS = {
     enabled: true, max_fps: 24, resolution: 0.5, intensity: 1,
-    effects: { frost: true, rain: true, snow: true, leaves: true },
+    effects: { frost: true, rain: true, snow: true, leaves: true, clock: true },
   };
   // Thresholds (approved): frost at <= 0 C; leaves at >= 36 km/h sustained or >= 54 km/h gusts (10 / 15 m/s).
   const FROST_C = 0, FROST_FULL_C = -10, LEAF_WIND = 10, LEAF_GUST = 15, LEAF_FULL = 20;
@@ -89,6 +91,9 @@
       cfg = r.ok ? Object.assign({}, DEFAULTS, await r.json()) : DEFAULTS;
     } catch (_) { cfg = DEFAULTS; }
     cfg.effects = Object.assign({}, DEFAULTS.effects, cfg.effects || {});
+    const cfx = CFX_OK && (test || cfg.enabled !== false) && cfg.effects.clock !== false;
+    if (CFX_ON && !cfx) cfxReset();
+    CFX_ON = cfx;
     if (test) {
       cfg.enabled = true;
       if (qs.has('fps')) cfg.max_fps = Number(qs.get('fps'));
@@ -166,19 +171,20 @@
     const tilt = clamp(want.windX * want.windSpeed / 15, -1, 1) * (35 * Math.PI / 180);   // up to +/-35 deg
     const tx = Math.tan(tilt);
     for (let i = 0; i < drops.length; i++) {
-      const d = drops[i]; d.y += d.v * dt; d.x += d.v * tx * dt;
-      if (d.y > H + 20 || d.x < -W * 0.3 || d.x > W * 1.3) drops[i] = newDrop(false);
+      const d = drops[i], px = d.x, py = d.y; d.y += d.v * dt; d.x += d.v * tx * dt;
+      if ((CFX_ON && rainHit(px, py, d.x, d.y)) || d.y > H + 20 || d.x < -W * 0.3 || d.x > W * 1.3) drops[i] = newDrop(false);
     }
     const drift = want.windX * Math.min(want.windSpeed, 15) * 4;
     for (let i = 0; i < flakes.length; i++) {
-      const f = flakes[i]; f.ph += dt * 1.3; f.y += f.v * dt; f.x += (drift + Math.sin(f.ph) * 12) * dt;
-      if (f.y > H + 5) flakes[i] = newFlake(false);
+      const f = flakes[i], px = f.x, py = f.y; f.ph += dt * 1.3; f.y += f.v * dt; f.x += (drift + Math.sin(f.ph) * 12) * dt;
+      if (f.y > H + 5 || (CFX_ON && snowLand(f, px, py))) flakes[i] = newFlake(false);
       else if (f.x < -5) f.x += W + 10; else if (f.x > W + 5) f.x -= W + 10;
     }
     for (let i = 0; i < leaves.length; i++) {
       const l = leaves[i]; l.ph += dt * 2; l.x += l.vx * dt; l.y += (l.vy + Math.sin(l.ph) * 25) * dt; l.rot += l.vr * dt;
       if (l.x < -80 || l.x > W + 80 || l.y < -40 || l.y > H + 40) leaves[i] = newLeaf(false);
     }
+    cfxStep(dt);
     return tx;
   }
 
@@ -197,7 +203,7 @@
     if (flakes.length) {
       for (let b = 0; b < 3; b++) {
         const lo = b / 3, hi = b === 2 ? 2 : (b + 1) / 3;              // f.a is 0..1: the flake's place in SNOW.alpha
-        fctx.fillStyle = `rgba(${SNOW.rgb},${(SNOW.alpha[0] + (SNOW.alpha[1] - SNOW.alpha[0]) * (b + 0.5) / 3).toFixed(3)})`;
+        fctx.fillStyle = `rgba(${WHITE && CFX_ON ? SNOW_WHITE[b] : SNOW.rgb},${(SNOW.alpha[0] + (SNOW.alpha[1] - SNOW.alpha[0]) * (b + 0.5) / 3).toFixed(3)})`;
         fctx.beginPath();
         for (const f of flakes) if (f.a >= lo && f.a < hi) { fctx.moveTo(f.x + f.r, f.y); fctx.arc(f.x, f.y, f.r, 0, 6.2832); }
         fctx.fill();
@@ -210,10 +216,577 @@
       fctx.quadraticCurveTo(0, -l.s * 0.7, l.s, 0); fctx.quadraticCurveTo(0, l.s * 0.7, -l.s, 0);
       fctx.fill(); fctx.restore();
     }
+    cfxDrawBack();
+    cfxDrawFront();
+  }
+
+  // ---------- clock interaction (rain beads, snow caps and sloughs on the clock digits) ----------
+  // Collision mask: the clock's characters ("HH:MM:SS") drawn with the page's own font at their on-screen positions into a
+  // grid of CELL-px cells; rebuilt only when the clock text changes. The units-of-seconds digit is left out of the mask:
+  // rain and snow pass behind it. Enclosed counters (0 6 8 9 ...) are found by a flood fill of the empty cells from the
+  // grid border; empty cells it doesn't reach are counters, and a floor under a counter is never a surface.
+  // Surfaces: every solid cell with open (non-counter) air above it, per digit, linked to its left/right neighbours when
+  //   they are within 2 rows. A surface holds snow only if it is flatter than the angle of repose (REPOSE_TAN, ~37 deg).
+  // Snow: each flake's actual path (fall + drift + wobble) is tested against the mask. A flake that reaches the top of a
+  //   surface (or of the snow on it) adds depth there if it holds snow, or is shed as a grain sliding off the slope if
+  //   not; a flake that hits a glyph from the side just ends. Caps settle to the angle of repose, ends are rounded off
+  //   (EDGE px max at a cap end), depth is capped per digit (CAP.max; tens-of-seconds: thin, SEC10.max, built faster).
+  // Slough: when a digit changes, its cap is cut into chunks of 2-3 columns that fall straight down under GRAV. A chunk
+  //   that starts inside the new glyph or a counter passes through unseen until it is clear (drawn, it would show
+  //   through the counter as a slab stuck inside the 0). A chunk that hits a surface: flat
+  //   enough -> deposits into that surface's snow (up to the cap; the rest breaks off as grains); too steep -> breaks
+  //   into grains that leave along the slope (inelastic: only part of the speed, a short sideways spray, no bounce).
+  //   Nothing stays in the air longer than AIR_MAX s.
+  // Rain: a fraction of the drops that hit a digit become faint beads that slide along the top surface, drip off edges
+  //   and fall straight down; a digit change drops unsupported beads. Rain passes behind the units-of-seconds digit.
+  // Night shade: the page doesn't draw, but snow keeps landing (10 steps of 0.1 s per second, nothing drawn), so the caps
+  //   are there when the shade lifts.
+  // After the snow stops: caps stay (no melting); a 1-s idle check still sloughs a cap when its digit changes, and the
+  //   loop runs only while chunks/grains/beads are moving.
+  // On unless php/flare.local.json has "effects": { "clock": false } (or flare is off); white flakes come with it.
+  // Test knobs (test mode only): accel=N (snow build-up xN), prefill=1 (start with caps from simulated flake paths), seed=N (repeatable
+  //   prefill/lumps/cuts), freeze=MS (stop all animation MS after a slough starts), clockdebug=1 (mask: red solid,
+  //   blue counters, green snow-holding surfaces), white=0 (2x grey-blue flakes), shade=S (act as if the night shade
+  //   were on for the first S seconds).
+  const CFX_OK = mode !== 'off' && !(test && qs.get('clockfx') === '0');
+  let CFX_ON = false;                                                   // set by refresh(): CFX_OK and the config switch
+  const CELL = 4, GRAV = 1800, AIR_MAX = 3, REPOSE_TAN = Math.tan(37 * Math.PI / 180), EDGE = 5;
+  const BEAD = { p: 0.12, max: 60, r: 1.8, alpha: 0.34, life: 4, slideG: 900 };
+  const CAP = { max: 8, acc: 0.25 * (test ? Number(qs.get('accel') || 1) : 1), repose: CELL * REPOSE_TAN, overhang: 3 };
+  const SEC10 = { max: 2.5, accMul: 15 };                              // tens of seconds: thin layer, sloughs every 10 s
+  const UNITS_S = 7;                                                   // "HH:MM:SS" index of the units-of-seconds digit
+  const WHITE = !(test && qs.get('white') === '0');                   // only while CFX_ON
+  const SNOW_WHITE = ['232,236,240', '246,248,250', '255,255,255'];   // per alpha bucket: dimmer flakes slightly greyer
+  const SHADE_TEST_UNTIL = test && qs.has('shade') ? performance.now() + 1000 * Number(qs.get('shade')) : 0;
+  const rand = (() => {                                                // seeded for repeatable test shots
+    if (!test || !qs.has('seed')) return Math.random;
+    let a = Number(qs.get('seed')) >>> 0;
+    return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  })();
+  let grid = null, front = null, frctx = null, capLayer = null, capCtx = null, capsDirty = false, capsShown = false, capsVisible = false, capT = 0;
+  let beads = [], chunks = [], grains = [], clockText = '', frozen = false, firstSlabT = 0;
+  const cst = { masks: 0, capDraws: 0, frontMs: [], landed: 0, shed: 0, hits: 0, sloughs: 0, caught: 0, broke: 0, passed: 0,
+                maxAir: 0, nightSteps: 0 };
+
+  function readClockText() {
+    const h = document.getElementById('hour'), m = document.getElementById('minute'), s = document.querySelector('.second');
+    return h && m && s ? h.textContent + m.textContent + s.textContent : '';
+  }
+
+  function clockChars() {
+    const out = [];
+    for (const el of [document.getElementById('hour'), document.getElementById('minute'), document.querySelector('.second')]) {
+      const node = el && el.firstChild;
+      if (!node || node.nodeType !== 3) return [];
+      const cs = getComputedStyle(el), font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      for (let k = 0; k < node.length; k++) {
+        const r = document.createRange(); r.setStart(node, k); r.setEnd(node, k + 1);
+        const b = r.getBoundingClientRect();
+        out.push({ ch: node.data[k], font, x: b.left, y: b.top, w: b.width, h: b.height });
+      }
+    }
+    return out;
+  }
+
+  function buildGrid(old) {
+    const chars = clockChars();
+    if (chars.length !== 8) return null;
+    const x0 = Math.floor(Math.min(...chars.map(c => c.x)) / CELL) * CELL - 4 * CELL;
+    const y0 = Math.floor(Math.min(...chars.map(c => c.y)) / CELL) * CELL - 2 * CELL;
+    const x1 = Math.max(...chars.map(c => c.x + c.w)) + 4 * CELL, y1 = Math.max(...chars.map(c => c.y + c.h));
+    const cols = Math.ceil((x1 - x0) / CELL), rows = Math.ceil((y1 - y0) / CELL);
+    const oc = document.createElement('canvas'); oc.width = cols; oc.height = rows;
+    const c = oc.getContext('2d', { willReadFrequently: true });
+    const owner = new Int8Array(cols * rows).fill(-1), glyph = new Uint8Array(cols * rows);
+    chars.forEach((ch, i) => {
+      if (ch.ch === ' ') return;
+      c.clearRect(0, 0, cols, rows); c.save(); c.scale(1 / CELL, 1 / CELL);
+      c.font = ch.font; c.fillStyle = '#fff'; c.textBaseline = 'alphabetic';
+      const m = c.measureText(ch.ch), asc = m.fontBoundingBoxAscent, desc = m.fontBoundingBoxDescent;
+      c.fillText(ch.ch, ch.x - x0, ch.y + (ch.h - (asc + desc)) / 2 + asc - y0);
+      c.restore();
+      const cl = Math.max(0, Math.floor((ch.x - x0) / CELL) - 1), cw = Math.min(cols - cl, Math.ceil(ch.w / CELL) + 2);
+      const d = c.getImageData(cl, 0, cw, rows).data;
+      for (let r = 0; r < rows; r++) for (let k = 0; k < cw; k++) if (d[(r * cw + k) * 4 + 3] >= 110) {
+        glyph[r * cols + cl + k] = 1;
+        if (i !== UNITS_S) owner[r * cols + cl + k] = i;           // units of seconds: not in the mask
+      }
+    });
+    // counters: empty cells the border flood fill (4-neighbour, through non-glyph cells) doesn't reach
+    const outside = new Uint8Array(cols * rows), stack = [];
+    for (let k = 0; k < cols; k++) stack.push(k, (rows - 1) * cols + k);
+    for (let r = 0; r < rows; r++) stack.push(r * cols, r * cols + cols - 1);
+    while (stack.length) {
+      const p = stack.pop();
+      if (outside[p] || glyph[p]) continue;
+      outside[p] = 1;
+      const r = (p / cols) | 0, k = p - r * cols;
+      if (k > 0) stack.push(p - 1); if (k < cols - 1) stack.push(p + 1); if (r > 0) stack.push(p - cols); if (r < rows - 1) stack.push(p + cols);
+    }
+    const counter = new Uint8Array(cols * rows);
+    for (let p = 0; p < cols * rows; p++) counter[p] = !glyph[p] && !outside[p] ? 1 : 0;
+    // surfaces per digit
+    const surfAt = Array.from({ length: cols }, () => []);
+    const digits = chars.map((ch, i) => {
+      const prev = old && old.digits[i] && old.digits[i].ch === ch.ch ? old.digits[i] : null;
+      const ph1 = rand() * 6.28, ph2 = rand() * 6.28;
+      const D = { i, ch: ch.ch, acc: i !== UNITS_S, rain: i !== UNITS_S, max: i === 6 ? SEC10.max : CAP.max,
+                  accMul: i === 6 ? SEC10.accMul : 1, ents: [], lumpPh: prev ? prev.lumpPh : [ph1, ph2] };
+      if (i === UNITS_S) return D;
+      const keep = new Map(); if (prev) for (const e of prev.ents) keep.set(e.col * 1000 + e.r, e);
+      for (let col = 0; col < cols; col++) for (let r = 0; r < rows; r++) {
+        if (owner[r * cols + col] !== i) continue;
+        if (r > 0 && (owner[(r - 1) * cols + col] >= 0 || glyph[(r - 1) * cols + col] || counter[(r - 1) * cols + col])) continue;
+        const pe = keep.get(col * 1000 + r);
+        const e = { D, col, r, depth: pe ? pe.depth : 0, L: null, R: null, hold: false, slope: 0,
+                    lump: 0.5 + 0.3 * Math.sin(col * 0.9 + D.lumpPh[0]) + 0.2 * Math.sin(col * 2.3 + D.lumpPh[1]) };
+        D.ents.push(e); surfAt[col].push(e);
+      }
+      for (const e of D.ents) {                                    // right neighbour: same digit, next column, within 2 rows
+        let best = 3;
+        for (const f of surfAt[e.col + 1] || []) if (f.D === D && Math.abs(f.r - e.r) < best) { best = Math.abs(f.r - e.r); e.R = f; }
+        if (e.R && (!e.R.L || Math.abs(e.R.L.r - e.R.r) > best)) e.R.L = e;
+      }
+      for (const e of D.ents) if (e.R && e.R.L !== e) e.R = null;     // keep links symmetric
+      for (const e of D.ents) {                                    // glyph slope (rows per column, + = right side lower)
+        e.slope = e.L && e.R ? (e.R.r - e.L.r) / 2 : e.R ? e.R.r - e.r : e.L ? e.r - e.L.r : Infinity;
+        e.hold = Math.abs(e.slope) <= REPOSE_TAN;
+        if (!e.hold) e.depth = 0;
+      }
+      return D;
+    });
+    cst.masks++;
+    return { x0, y0, cols, rows, owner, counter, digits, surfAt, yEnd: y0 + rows * CELL };
+  }
+
+  const cellIdx = (x, y) => {
+    const c = Math.floor((x - grid.x0) / CELL), r = Math.floor((y - grid.y0) / CELL);
+    return (c < 0 || r < 0 || c >= grid.cols || r >= grid.rows) ? -1 : r * grid.cols + c;
+  };
+  const ownerAt = (x, y) => { const p = cellIdx(x, y); return p < 0 ? -1 : grid.owner[p]; };
+  const solidRC = (col, r) => col >= 0 && r >= 0 && col < grid.cols && r < grid.rows && grid.owner[r * grid.cols + col] >= 0;
+  const counterRC = (col, r) => col >= 0 && r >= 0 && col < grid.cols && r < grid.rows && grid.counter[r * grid.cols + col] === 1;
+  const isSurf = (col, r) => solidRC(col, r) && !solidRC(col, r - 1) && !counterRC(col, r - 1);
+  const surfaceNear = (col, r) => { for (let k = r - 2; k <= r + 2; k++) if (isSurf(col, k)) return k; return null; };
+  const surfY = e => grid.y0 + e.r * CELL;
+  const topY = e => surfY(e) - e.depth;
+
+  function sizeFront() {
+    if (!front) {
+      front = document.createElement('canvas'); front.id = 'flare-front'; front.setAttribute('aria-hidden', 'true');
+      front.style.cssText = 'position:fixed;left:0;pointer-events:none;z-index:50';
+      document.body.appendChild(front); frctx = front.getContext('2d');
+      capLayer = document.createElement('canvas'); capCtx = capLayer.getContext('2d');
+    }
+    const top = grid.y0 - 40, h = grid.rows * CELL + 60;
+    front.style.top = top + 'px'; front.style.width = W + 'px'; front.style.height = h + 'px';
+    front.width = W; front.height = h; capLayer.width = W; capLayer.height = h;
+    front.dataset.top = top; capsDirty = true;
+  }
+
+  // rain drop moved from (px,py) to (x,y): returns true if it hit a digit (the caller respawns it)
+  function rainHit(px, py, x, y) {
+    if (!grid || y < grid.y0 || py > grid.yEnd) return false;
+    const steps = Math.max(1, Math.ceil(Math.hypot(x - px, y - py) / CELL));
+    let lx = px, ly = py;
+    for (let s = 1; s <= steps; s++) {
+      const sx = px + (x - px) * s / steps, sy = py + (y - py) * s / steps, o = ownerAt(sx, sy);
+      if (o >= 0 && grid.digits[o].rain) {
+        cst.hits++;
+        if (Math.random() < BEAD.p) {
+          if (beads.length >= BEAD.max) beads.shift();
+          const col = Math.floor((lx - grid.x0) / CELL), r = surfaceNear(col, Math.floor((ly - grid.y0) / CELL) + 1);
+          if (r !== null) beads.push({ x: lx, r, y: grid.y0 + r * CELL, vx: 0, vy: 0, fall: false, age: 0 });
+          else beads.push({ x: lx, y: ly, vx: 0, vy: 0, fall: true, age: 0 });
+        }
+        return true;
+      }
+      lx = sx; ly = sy;
+    }
+    return false;
+  }
+
+  // grains: small bits of snow leaving a steep surface along the slope. dir = +1 right / -1 left, tan = slope (dy/dx)
+  function spawnGrains(x, y, area, v, dir, tan, alpha) {
+    const th = Math.atan(Math.min(Math.abs(tan), 12)), n = clamp(Math.round(area / 6), 1, 16);
+    const vt = v * Math.sin(th);
+    for (let k = 0; k < n; k++) {
+      const big = k < (area > 30 ? 2 : 0), f = rnd(0.3, 0.6);
+      grains.push({ x: x + rnd(-2, 2), y: y - rnd(0, 3), r: big ? rnd(2, 2.8) : rnd(0.9, 1.7), t: 0, a: alpha,
+                    vx: dir * (vt * f * Math.cos(th) + v * rnd(0, 0.12)), vy: vt * f * Math.sin(th) + rnd(0, 20) });
+    }
+  }
+
+  // snow flake moved from (px,py) to f: true if it ended on the clock (the caller respawns it)
+  function snowLand(f, px, py, count) {
+    if (!grid || f.y < grid.y0 - CAP.max - 4 || py > grid.yEnd) return false;
+    const n = Math.max(1, Math.ceil(Math.hypot(f.x - px, f.y - py) / 2));
+    let qy = py;
+    for (let s = 1; s <= n; s++) {
+      const sx = px + (f.x - px) * s / n, sy = py + (f.y - py) * s / n;
+      const col = Math.floor((sx - grid.x0) / CELL);
+      if (col >= 0 && col < grid.cols) {
+        for (const e of grid.surfAt[col]) {
+          const t = topY(e);
+          if (qy <= t && sy > t) {
+            if (count) { if (e.hold) count(e, f); return true; }
+            if (e.hold && e.D.acc) {
+              e.depth = Math.min(e.D.max, e.depth + CAP.acc * e.D.accMul * (f.r / 1.85) * (f.r / 1.85));
+              capsDirty = true; cst.landed++;
+            } else {                                                  // too steep: shed, slides off as a grain
+              const dir = e.slope === Infinity ? (sx < grid.x0 + (e.col + 0.5) * CELL ? -1 : 1) : (e.slope >= 0 ? 1 : -1);
+              if (grains.length < 400) spawnGrains(sx, t, 4, 120, dir, e.slope * 1, 0.6);
+              cst.shed++;
+            }
+            return true;
+          }
+        }
+        const o = ownerAt(sx, sy);
+        if (o >= 0) return true;                                      // hit a glyph side: ends there
+      }
+      qy = sy;
+    }
+    return false;
+  }
+
+  // settle to the angle of repose; cap ends at most EDGE px deep (rounded), excess sheds off the end as grains
+  function settle(D) {
+    for (const e of D.ents) {
+      if (!e.hold || e.depth <= 0) continue;
+      for (const nb of [e.L, e.R]) {
+        if (nb && nb.hold) {
+          const diff = topY(nb) - topY(e);
+          if (diff > CAP.repose) {
+            const mv = Math.min(e.depth, (diff - CAP.repose) / 2, D.max - nb.depth);
+            if (mv > 0) { e.depth -= mv; nb.depth += mv; }
+          }
+        } else if (e.depth > EDGE) {
+          const mv = e.depth - EDGE; e.depth = EDGE;
+          if (mv > 0.3 && grains.length < 400 && !shaded()) spawnGrains(grid.x0 + (e.col + (nb === e.L ? 0 : 1)) * CELL, topY(e), mv * CELL, 60, nb === e.L ? -1 : 1, 3, 0.6);
+        }
+      }
+    }
+  }
+
+  // runs of connected snow-holding surfaces with snow on them
+  function capRuns(D) {
+    const runs = [];
+    for (const e of D.ents) {
+      if (!e.hold || e.depth < 0.4 || (e.L && e.L.hold && e.L.depth >= 0.4)) continue;
+      const run = [e]; let n = e.R;
+      while (n && n.hold && n.depth >= 0.4) { run.push(n); n = n.R; }
+      runs.push(run);
+    }
+    return runs;
+  }
+
+  // draw one digit's cap into ctx (screen coords minus ox, oy). Returns its bbox in screen coords or null.
+  function drawCap(ctx, D, ox, oy, runs) {
+    let bb = null;
+    const X = e => grid.x0 + e.col * CELL + CELL / 2 - ox, S = e => surfY(e) - oy;
+    const T = e => S(e) - e.depth - (e.lump - 0.5) * Math.min(1.6, e.depth * 0.3);
+    for (const run of runs || capRuns(D)) {
+      const a = run[0], b = run[run.length - 1];
+      const ohA = CAP.overhang * Math.min(1, a.depth / EDGE), ohB = CAP.overhang * Math.min(1, b.depth / EDGE);
+      const xl = X(a) - CELL / 2 - ohA, xr = X(b) + CELL / 2 + ohB;
+      ctx.beginPath();
+      ctx.moveTo(xl, S(a) + ohA * 0.6);
+      ctx.quadraticCurveTo(xl - ohA * 0.3, T(a), X(a), T(a));
+      for (let k = 0; k < run.length - 1; k++) ctx.quadraticCurveTo(X(run[k]), T(run[k]), (X(run[k]) + X(run[k + 1])) / 2, (T(run[k]) + T(run[k + 1])) / 2);
+      ctx.lineTo(X(b), T(b));
+      ctx.quadraticCurveTo(xr + ohB * 0.3, T(b), xr, S(b) + ohB * 0.6);
+      for (let k = run.length - 1; k >= 0; k--) ctx.lineTo(X(run[k]), S(run[k]) + 1);
+      ctx.closePath();
+      let top = Infinity, bot = -Infinity;
+      for (const e of run) { top = Math.min(top, T(e)); bot = Math.max(bot, S(e) + 1); }
+      const g = ctx.createLinearGradient(0, top, 0, bot + 1);
+      g.addColorStop(0, 'rgba(238,241,244,0.93)'); g.addColorStop(1, 'rgba(196,204,213,0.93)');
+      ctx.fillStyle = g; ctx.fill();
+      ctx.save(); ctx.clip();
+      for (let k = 0; k < run.length; k += 2) {                       // subtle shade variation (fixed per column)
+        const e = run[k], v = e.lump;
+        ctx.fillStyle = v > 0.55 ? 'rgba(255,255,255,0.16)' : 'rgba(150,160,175,0.14)';
+        ctx.beginPath(); ctx.ellipse(X(e), T(e) + e.depth * (0.3 + 0.4 * v), CELL * (0.9 + v), CELL * 0.6, 0, 0, 6.2832); ctx.fill();
+      }
+      ctx.restore();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.beginPath(); ctx.moveTo(X(a), T(a));
+      for (let k = 0; k < run.length - 1; k++) ctx.quadraticCurveTo(X(run[k]), T(run[k]), (X(run[k]) + X(run[k + 1])) / 2, (T(run[k]) + T(run[k + 1])) / 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(70,76,86,0.35)'; ctx.beginPath(); ctx.moveTo(xl + ohA, S(a) + 1);
+      for (const e of run) ctx.lineTo(X(e), S(e) + 1);
+      ctx.stroke();
+      const box = { x: xl - ohA + ox - 1, y: top + oy - 1, x2: xr + ohB + ox + 1, y2: bot + ohB + oy + 2 };
+      bb = bb ? { x: Math.min(bb.x, box.x), y: Math.min(bb.y, box.y), x2: Math.max(bb.x2, box.x2), y2: Math.max(bb.y2, box.y2) } : box;
+    }
+    return bb;
+  }
+
+  // a changed digit's cap -> chunks of 2-3 columns, each a slice of its own run's image (a slice of the whole digit's
+  // cap would carry pieces of other runs above or below it)
+  function slough(D) {
+    const runs = capRuns(D); if (!runs.length) return;
+    const probe = document.createElement('canvas').getContext('2d'), light = D.i === 6;
+    for (const run of runs) {
+      const bb = drawCap(probe, D, 0, 0, [run]); if (!bb) continue;
+      const w = Math.ceil(bb.x2 - bb.x), h = Math.ceil(bb.y2 - bb.y);
+      const img = document.createElement('canvas'); img.width = w; img.height = h;
+      drawCap(img.getContext('2d'), D, bb.x, bb.y, [run]);
+      let k = 0;
+      while (k < run.length) {
+        let m = 2 + (rand() < 0.5 ? 1 : 0); if (run.length - (k + m) === 1) m++;
+        const part = run.slice(k, k + m), first = k === 0, last = k + m >= run.length;
+        const xa = first ? bb.x : grid.x0 + part[0].col * CELL;
+        const xb = last ? bb.x2 : grid.x0 + (part[part.length - 1].col + 1) * CELL;
+        const sx = Math.max(0, Math.floor(xa - bb.x)), sw = Math.min(w - sx, Math.ceil(xb - bb.x) - sx);
+        if (sw > 0) chunks.push({ img, sx, sw, h, x: bb.x + sx, y: bb.y, dy: 0, vy: 0, t: 0, delay: rand() * 0.04, light,
+                                  cols: part.map(e => ({ col: e.col, base: surfY(e), depth: e.depth })), ghost: null });
+        k += m;
+      }
+    }
+    if (!firstSlabT) firstSlabT = performance.now();
+    cst.sloughs++;
+  }
+
+  // inside the new glyph, or a counter, anywhere in the chunk's cells?
+  function chunkBlocked(ch) {
+    for (const c of ch.cols) {
+      const b = c.base + ch.dy;
+      for (let y = b - c.depth + 0.5; y < b; y += CELL) {
+        const p = cellIdx(grid.x0 + c.col * CELL + 1, y);
+        if (p >= 0 && (grid.owner[p] >= 0 || grid.counter[p])) return true;
+      }
+    }
+    return false;
+  }
+
+  function stepChunk(ch, dt) {
+    ch.t += dt; if (ch.t < ch.delay) return true;
+    if (ch.ghost === null) { ch.ghost = chunkBlocked(ch); if (ch.ghost) cst.passed++; }
+    const dy0 = ch.dy; ch.vy += GRAV * dt; ch.dy += ch.vy * dt;
+    if (ch.ghost) { if (!chunkBlocked(ch)) ch.ghost = false; return true; }
+    // first surface top (incl. its snow) crossed by any of the chunk's columns this step
+    let hit = null, hitDt = Infinity;
+    for (const c of ch.cols) {
+      const b0 = c.base + dy0, b1 = c.base + ch.dy;
+      for (const e of (grid.surfAt[c.col] || [])) {
+        const t = topY(e);
+        if (t >= b0 - 1 && t <= b1 && t - b0 < hitDt) { hitDt = t - b0; hit = e; }
+      }
+    }
+    if (!hit) return true;
+    const v = ch.vy, cx = grid.x0 + hit.col * CELL + CELL / 2, ty = topY(hit), alpha = ch.light ? 0.55 : 0.85;
+    if (hit.hold) {                                                   // flat enough: deposit, overflow breaks off
+      let lost = 0;
+      for (const c of ch.cols) {
+        const e = (grid.surfAt[c.col] || []).find(f => f.D === hit.D && f.hold && Math.abs(topY(f) - ty) <= 2 * CELL);
+        const add = c.depth * 0.85;
+        if (e) { const room = e.D.max - e.depth, put = Math.min(room, add); e.depth += put; lost += (add - put) * CELL; }
+        else lost += add * CELL;
+      }
+      capsDirty = true; capT = 0; cst.caught++;
+      if (lost > 3) spawnGrains(cx, ty, lost, v * 0.5, rand() < 0.5 ? -1 : 1, 0.3, alpha);
+    } else {                                                          // too steep: breaks up, leaves along the slope
+      const dir = hit.slope === Infinity ? (ch.x + ch.sw / 2 < cx ? -1 : 1) : (hit.slope >= 0 ? 1 : -1);
+      spawnGrains(cx, ty, ch.cols.reduce((s, c) => s + c.depth * CELL, 0), v, dir, hit.slope, alpha);
+      cst.broke++;
+    }
+    cst.maxAir = Math.max(cst.maxAir, ch.t);
+    return false;
+  }
+
+  function shaded() { return shadeOn() || performance.now() < SHADE_TEST_UNTIL; }
+
+  function prefill() {                                                // caps from simulated flake paths (incl. drift)
+    const cnt = new Map(), drift = want.windX * Math.min(want.windSpeed, 15) * 4, f = { x: 0, y: 0, r: 1.85 };
+    const xa = grid.x0 - 150, xb = grid.x0 + grid.cols * CELL + 150;
+    for (let k = 0; k < 8000; k++) {
+      f.x = xa + rand() * (xb - xa); f.y = grid.y0 - 30; const v = 25 + rand() * 35; let ph = rand() * 6.28;
+      while (f.y < grid.yEnd) {
+        const px = f.x, py = f.y; ph += 0.05 * 1.3; f.y += v * 0.05; f.x += (drift + Math.sin(ph) * 12) * 0.05;
+        if (snowLand(f, px, py, e => cnt.set(e, (cnt.get(e) || 0) + 1))) break;
+      }
+    }
+    const top = Math.max(1, ...cnt.values());
+    for (const [e, n] of cnt) if (e.D.acc) e.depth = Math.min(e.D.max, e.D.max * 2.5 * n / top);
+    for (let k = 0; k < 10; k++) grid.digits.forEach(settle);
+    grains = []; capsDirty = true;
+  }
+
+  function cfxStep(dt) {
+    if (!CFX_ON) return;
+    const t = readClockText();
+    if (t !== clockText || !grid) {
+      const old = grid, prevText = clockText;
+      if (old && prevText.length === t.length) for (let i = 0; i < t.length; i++) if (t[i] !== prevText[i]) slough(old.digits[i]);
+      clockText = t; grid = buildGrid(old);
+      if (!grid) return;
+      if (!old || old.x0 !== grid.x0 || old.y0 !== grid.y0 || old.rows !== grid.rows) sizeFront();
+      if (!old && test && qs.get('prefill') === '1') prefill();
+      for (const b of beads) {                                  // shaken loose: beads the new mask doesn't support fall
+        if (b.fall) continue;
+        const col = Math.floor((b.x - grid.x0) / CELL);
+        if (solidRC(col, b.r - 1)) { b.age = BEAD.life; continue; }   // now inside a glyph: gone
+        if (!solidRC(col, b.r)) { b.fall = true; b.vy = 0; }
+      }
+      if (capsShown || grid.digits.some(D => D.ents.some(e => e.depth >= 0.4))) { capsDirty = true; capT = 0; }   // redraw now
+    }
+    // beads
+    for (const b of beads) {
+      if (b.fall) {
+        const ny = b.y + (b.vy += GRAV * dt) * dt;
+        const col = Math.floor((b.x - grid.x0) / CELL);
+        let landed = false;
+        for (let r = Math.floor((b.y - grid.y0) / CELL) + 1; r <= Math.floor((ny - grid.y0) / CELL); r++) {
+          if (isSurf(col, r)) { b.fall = false; b.r = r; b.y = grid.y0 + r * CELL; b.vx = 0; landed = true; break; }
+        }
+        if (!landed) b.y = ny;
+        continue;
+      }
+      const col = Math.floor((b.x - grid.x0) / CELL);
+      const rl = surfaceNear(col - 1, b.r), rr = surfaceNear(col + 1, b.r);
+      const grad = ((rr === null ? b.r + 3 : rr) - (rl === null ? b.r + 3 : rl)) / 2;    // rows per column, + = right is lower
+      b.vx += BEAD.slideG * grad / Math.sqrt(1 + grad * grad) * dt;
+      b.vx *= Math.exp(-(grad === 0 ? 6 : 1.5) * dt);
+      if (grad === 0) b.vx += (Math.random() - 0.5) * 30 * dt;
+      b.x += b.vx * dt;
+      const nc = Math.floor((b.x - grid.x0) / CELL);
+      if (nc !== col) { const rn = surfaceNear(nc, b.r); if (rn === null) { b.fall = true; b.vy = 0; b.vx = 0; continue; } b.r = rn; }
+      b.y = grid.y0 + b.r * CELL;
+      if (Math.abs(b.vx) < 8) b.age += dt;
+    }
+    beads = beads.filter(b => b.age < BEAD.life && b.y < H + 10);
+    // chunks and grains: hard timeout AIR_MAX s
+    chunks = chunks.filter(ch => { const keep = stepChunk(ch, dt) && ch.t < AIR_MAX && ch.y + ch.dy < H; if (!keep) cst.maxAir = Math.max(cst.maxAir, ch.t); return keep; });
+    for (const g of grains) { g.t += dt; g.vy += GRAV * dt; g.x += g.vx * dt; g.y += g.vy * dt; g.vx *= Math.exp(-1.5 * dt); }
+    grains = grains.filter(g => { const keep = g.t < AIR_MAX && g.y < H; if (!keep) cst.maxAir = Math.max(cst.maxAir, g.t); return keep; });
+    // caps: settle + redraw at most 2x per second, only when there is snow to draw (or to clear), not under the shade
+    const now = performance.now();
+    if (capsDirty && now - capT > 500 && !shaded()) redrawCaps(now);
+    else if (capsDirty && shaded() && now - capT > 500) { grid.digits.forEach(settle); capT = now; }
+  }
+
+  function redrawCaps(now) {
+    grid.digits.forEach(settle);
+    const top = Number(front.dataset.top);
+    capCtx.clearRect(0, 0, capLayer.width, capLayer.height);
+    let any = false;
+    for (const D of grid.digits) if (D.acc && drawCap(capCtx, D, 0, top)) any = true;
+    capsShown = any; capsDirty = false; capT = now; cst.capDraws++;
+  }
+
+  const anyCaps = () => !!grid && grid.digits.some(D => D.ents.some(e => e.depth >= 0.4));
+  const cfxMoving = () => CFX_ON && (chunks.length > 0 || grains.length > 0 || beads.length > 0);
+
+  // switched off by the config: drop all state and clear the clock canvas
+  function cfxReset() {
+    grid = null; clockText = ''; beads = []; chunks = []; grains = []; capsShown = false; capsDirty = false; capsVisible = false;
+    if (frctx) frctx.clearRect(0, 0, front.width, front.height);
+  }
+
+  const fadeLow = y => clamp((H - y) / (0.3 * H), 0, 1);
+  const fadeAir = t => clamp((AIR_MAX - t) / 0.4, 0, 1);
+
+  // grains in open air over the clock go on the front canvas; inside a glyph (passing behind it) or below it, the back one
+  const grainFront = (g, fb) => g.y < fb && ownerAt(g.x, g.y) < 0;
+  function drawGrains(ctx, oy, onFront) {
+    if (!grains.length) return;
+    const fb = Number(front.dataset.top) + front.height;
+    ctx.fillStyle = 'rgb(236,240,244)';
+    for (const g of grains) {
+      if (grainFront(g, fb) !== onFront) continue;
+      ctx.globalAlpha = g.a * fadeLow(g.y) * fadeAir(g.t);
+      ctx.beginPath(); ctx.arc(g.x, g.y - oy, g.r, 0, 6.2832); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function cfxDrawBack() {                                      // drips, ghost chunks, chunks/grains below the clock
+    if (!CFX_ON || !grid) return;
+    const fallers = beads.filter(b => b.fall);
+    if (fallers.length) {
+      fctx.lineWidth = 1.5; fctx.strokeStyle = `rgba(${RAIN.rgb},${BEAD.alpha})`; fctx.beginPath();
+      for (const b of fallers) { const L = clamp(b.vy * 0.03, 3, 18); fctx.moveTo(b.x, b.y); fctx.lineTo(b.x, b.y - L); }
+      fctx.stroke();
+    }
+    const fb = Number(front.dataset.top) + front.height;
+    for (const ch of chunks) {                                  // a chunk passing through a glyph/counter is not drawn
+      const y = ch.y + ch.dy;
+      if (ch.ghost !== false || y + ch.h < fb) continue;
+      fctx.globalAlpha = fadeLow(y) * fadeAir(ch.t);
+      fctx.drawImage(ch.img, ch.sx, 0, ch.sw, ch.h, ch.x, y, ch.sw, ch.h);
+    }
+    fctx.globalAlpha = 1;
+    drawGrains(fctx, 0, false);
+  }
+
+  function cfxDrawFront() {                                     // caps, sliding beads, falling chunks/grains over the clock
+    if (!CFX_ON || !front || !grid) return;
+    const t0 = performance.now(), top = Number(front.dataset.top);
+    frctx.clearRect(0, 0, front.width, front.height);
+    if (capsShown) frctx.drawImage(capLayer, 0, 0);
+    capsVisible = capsShown;
+    const sliders = beads.filter(b => !b.fall);
+    if (sliders.length) {
+      frctx.beginPath();
+      for (const b of sliders) {
+        const a = BEAD.alpha * (1 - b.age / BEAD.life); if (a <= 0.01) continue;
+        frctx.moveTo(b.x + BEAD.r, b.y - top - BEAD.r); frctx.arc(b.x, b.y - top - BEAD.r, BEAD.r, 0, 6.2832);   // sits on the edge, against the dark
+      }
+      frctx.fillStyle = `rgba(${RAIN.rgb},${BEAD.alpha})`; frctx.fill();
+    }
+    for (const ch of chunks) {
+      if (ch.ghost) continue;
+      const y = ch.y + ch.dy - top; if (y > front.height) continue;
+      frctx.globalAlpha = fadeAir(ch.t);
+      frctx.drawImage(ch.img, ch.sx, 0, ch.sw, ch.h, ch.x, y, ch.sw, ch.h);
+    }
+    frctx.globalAlpha = 1;
+    drawGrains(frctx, top, true);
+    if (test && qs.get('clockdebug') === '1') {
+      for (let r = 0; r < grid.rows; r++) for (let c = 0; c < grid.cols; c++) {
+        const p = r * grid.cols + c;
+        if (grid.owner[p] >= 0) frctx.fillStyle = 'rgba(255,0,0,0.35)'; else if (grid.counter[p]) frctx.fillStyle = 'rgba(60,120,255,0.45)'; else continue;
+        frctx.fillRect(grid.x0 + c * CELL, grid.y0 - top + r * CELL, CELL - 1, CELL - 1);
+      }
+      frctx.fillStyle = 'rgba(0,255,80,0.9)';
+      for (const D of grid.digits) for (const e of D.ents) if (e.hold) frctx.fillRect(grid.x0 + e.col * CELL, surfY(e) - top - 2, CELL - 1, 2);
+    }
+    cst.frontMs.push(performance.now() - t0);
+  }
+
+  // every second while the loop is stopped:
+  // - night shade: nothing drawn, but snow keeps landing and digits keep sloughing, so the caps are there at 06:00
+  // - no weather left (caps only): watch the clock; a changed digit sloughs, and the loop runs while its chunks fall
+  function cfxIdle() {
+    if (!CFX_ON || timer !== null || frozen || disabled || document.hidden) return;
+    if (shaded()) {
+      if (!flakes.length && !drops.length && !cfxMoving() && !anyCaps()) return;
+      for (let k = 0; k < 10; k++) step(0.1);
+      cst.nightSteps += 10;
+      return;
+    }
+    if (animating()) { animate(); return; }
+    if (!grid) cfxStep(0);                                   // mask once (no weather since load)
+    if (!grid || !anyCaps()) { if (capsVisible) paintIdle(); return; }
+    if (readClockText() !== clockText) { cfxStep(0); if (cfxMoving()) { animate(); return; } }
+    if (capsDirty || !capsVisible) paintIdle();
+  }
+
+  // loop stopped: the clock canvas shows just the caps (nothing under the night shade)
+  function paintIdle() {
+    if (!frctx) return;
+    frctx.clearRect(0, 0, front.width, front.height); capsVisible = false;
+    if (CFX_ON && grid && !shaded()) {
+      if (capsDirty) redrawCaps(performance.now());
+      if (capsShown) { frctx.drawImage(capLayer, 0, 0); capsVisible = true; }
+    }
   }
 
   // ---------- loop ----------
-  function animating() { return !disabled && (drops.length || flakes.length || leaves.length) && !document.hidden && !shadeOn(); }
+  function animating() {
+    return !disabled && (drops.length || flakes.length || leaves.length || cfxMoving()) && !document.hidden && !(CFX_ON ? shaded() : shadeOn());
+  }
 
   function animate() {
     if (!animating()) { stop(); return; }
@@ -221,11 +794,14 @@
   }
   function stop() {
     if (timer !== null) { clearTimeout(timer); timer = null; }
+    if (frozen) return;                                     // test still frame (freeze=MS)
     if (fx.width) fctx.clearRect(0, 0, W, H);
+    paintIdle();                                            // caps stay on screen while the loop is stopped
   }
 
   function tick() {
     timer = null;
+    if (frozen) return;
     if (!animating()) { stop(); return; }
     const t0 = performance.now();
     const dt = Math.min(0.1, (t0 - lastT) / 1000);
@@ -234,6 +810,7 @@
     const t1 = performance.now();
     stats.drawMs.push(t1 - t0); stats.frames++;
     if (t1 - stats.since >= 5000) selfCheck(t1);
+    if (CFX_ON && test && qs.has('freeze') && firstSlabT && t1 - firstSlabT >= Number(qs.get('freeze'))) { frozen = true; return; }
     timer = setTimeout(tick, Math.max(0, 1000 / fps - (performance.now() - t0)));
   }
 
@@ -243,7 +820,11 @@
     return { fps_target: fps, fps_actual: stats.frames / ((now - stats.since) / 1000),
              draw_avg: s.reduce((a, b) => a + b, 0) / (s.length || 1), draw_p95: pct(s, 0.95), draw_max: pct(s, 1),
              gap_p95: pct(g, 0.95), gap_max: pct(g, 1), frames: stats.frames,
-             drops: drops.length, flakes: flakes.length, leaves: leaves.length, res };
+             drops: drops.length, flakes: flakes.length, leaves: leaves.length, res,
+             cfx: CFX_ON ? { beads: beads.length, chunks: chunks.length, grains: grains.length, masks: cst.masks, capDraws: cst.capDraws,
+                             hits: cst.hits, landed: cst.landed, shed: cst.shed, sloughs: cst.sloughs, caught: cst.caught, broke: cst.broke,
+                             passed: cst.passed, maxAir: cst.maxAir, nightSteps: cst.nightSteps, front_avg: cst.frontMs.reduce((a, b) => a + b, 0) / (cst.frontMs.length || 1),
+                             front_max: Math.max(0, ...cst.frontMs) } : undefined };
   }
 
   function selfCheck(now) {
@@ -261,7 +842,7 @@
         if (fps < 6) { disabled = true; console.warn('flare: switched off until reload'); stop(); }
       }
     }
-    stats.frames = 0; stats.drawMs = []; stats.gaps = []; stats.since = now;
+    stats.frames = 0; stats.drawMs = []; stats.gaps = []; stats.since = now; cst.frontMs = [];
   }
 
   // ---------- start ----------
@@ -280,9 +861,12 @@
     setInterval(refresh, 300000);                            // data + flare.local.json, like the rest of the page
     setInterval(animate, 60000);                             // resume after the night shade lifts
     document.addEventListener('visibilitychange', animate);
-    window.addEventListener('resize', () => { sizeCanvases(); apply(); });
+    window.addEventListener('resize', () => { sizeCanvases(); apply(); clockText = ''; });
+    if (CFX_OK && document.fonts) document.fonts.ready.then(() => { clockText = ''; grid = null; });   // re-measure with timefont
+    if (CFX_OK) setInterval(cfxIdle, 1000);
   }
 
-  window.DashFlare = { levelsFromWeather, summary: () => summary(performance.now()), stats, get want() { return want; }, last: null };
+  window.DashFlare = { levelsFromWeather, summary: () => summary(performance.now()), stats, get want() { return want; }, last: null,
+                      get grid() { return grid; }, get beads() { return beads; }, get chunks() { return chunks; }, get grains() { return grains; } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
