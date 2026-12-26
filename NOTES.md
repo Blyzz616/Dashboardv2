@@ -38,7 +38,10 @@ Front end at a glance
   Bottom row: sun dial, 7-day forecast with dates, moon (position/phase/chevron, `js/moon.js`).
 - Weather flare behind all content (`js/flare.js`, `php/flare.php`; off switch `php/flare.local.json {"enabled":false}` or
   `?flare=off`; test mode `?flare=test&effect=rain|snow|leaves|frost&intensity=0..1&temp=-3`): frost image by temperature,
-  rain 3x (`RAIN` constant), snow, leaves. Leaves are still at the original subtle level; the owner is judging them live
+  rain 3x (`RAIN` constant), snow 2x (`SNOW` constant, branch `snow-visibility`), leaves.
+  Snow level = OWM `snow.1h` mm/h / 4.33, floor 0.2 mm/h (icon/description alone = 0.2 -> 52 flakes), 300 flakes at >= 4.33 mm/h
+  (flakes = 40 + 260 x level). OWM publishes no mm/h limits for "light snow"/"snow"/"heavy snow"; the flake count follows
+  `snow.1h` only, not the description. Leaves are still at the original subtle level; the owner is judging them live
   in wind alerts.
 - Monitors: 2b meteogram layout log `/var/lib/dashboard/layout.jsonl` (baseline in "Item 13" below);
   `tools/moon_check.py` (moon vs DE421), `tools/cursor_check.py` (X cursor image).
