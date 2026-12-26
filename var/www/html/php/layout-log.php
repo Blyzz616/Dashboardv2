@@ -4,6 +4,7 @@
  * and append them to /var/lib/dashboard/layout.jsonl (+ layout-latest.json for ~/bin/shot).
  * Loopback only: other clients have different viewports and would pollute the record.
  * Input is whitelisted/coerced; nothing from the request is written verbatim.
+ * Also takes the kiosk heartbeat ({"reason":"heartbeat"}): see below.
  */
 const LOG_DIR   = '/var/lib/dashboard';
 const MAX_BYTES = 2000000;   // rotate layout.jsonl -> layout.jsonl.1 beyond this
@@ -12,6 +13,17 @@ if (!in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true)) { http
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST')                        { http_response_code(405); exit; }
 $in = json_decode((string) file_get_contents('php://input', false, null, 0, 8192), true);
 if (!is_array($in))                                                       { http_response_code(400); exit; }
+
+// Kiosk heartbeat (main.js, every 60 s from an animation frame): only refresh heartbeat.json, whose mtime
+// ~/bin/dashboard-watchdog checks. Not appended to layout.jsonl.
+if (($in['reason'] ?? '') === 'heartbeat') {
+    $how = ($in['how'] ?? '') === 'hidden' ? 'hidden' : 'frame';
+    $tmp = LOG_DIR . '/.heartbeat.' . getmypid();
+    if (file_put_contents($tmp, json_encode(['time' => date('c'), 'how' => $how]) . "\n") === false) { http_response_code(500); exit; }
+    rename($tmp, LOG_DIR . '/heartbeat.json');
+    http_response_code(204);
+    exit;
+}
 
 function box($b) {
     if (!is_array($b)) return null;

@@ -521,7 +521,26 @@ function scheduleMidnightReload() {
   setTimeout(() => window.location.reload(), msUntilNextReload(new Date()));
 }
 
+// ---- Kiosk heartbeat (watchdog) ----
+// Every 60 s, from inside an animation frame, POST {"reason":"heartbeat"} to php/layout-log.php (loopback only; it
+// rewrites /var/lib/dashboard/heartbeat.json). ~/bin/dashboard-watchdog restarts Firefox if none arrives for 3 min.
+// The animation frame is the point: on 2026-12-26 a GPU hang froze the screen while the page's plain timers kept
+// running, so a timer-only heartbeat would have looked healthy. A crashed tab sends nothing at all.
+// A hidden tab gets no animation frames (only during manual test tabs), so it sends a plain heartbeat instead.
+function sendHeartbeat(how) {
+  const body = JSON.stringify({ reason: 'heartbeat', how });
+  const sent = navigator.sendBeacon && navigator.sendBeacon('../php/layout-log.php', new Blob([body], { type: 'application/json' }));
+  if (!sent) fetch('../php/layout-log.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }).catch(() => {});
+}
+function heartbeat() {
+  if (document.hidden) sendHeartbeat('hidden');
+  else requestAnimationFrame(() => sendHeartbeat('frame'));
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+  heartbeat();
+  setInterval(heartbeat, 60000);
+
   updateClock();
   setInterval(updateClock, 1000);
   scheduleMidnightReload();
