@@ -202,6 +202,15 @@ so rain/snow from the icon never fired. Now reads `icon`, and also the descripti
   Whether animation frames stop during a GPU hang is **unverified**; (a) is the dependable trigger for that case.
 - `~/bin/dashboard-kiosk-restart <reason>`: the one way to restart the kiosk Firefox (TERM the launcher's child, KILL after 15 s,
   wait for the new pid). Never `pkill -f firefox-bin`. `dashboard-kiosk-nightly.timer` runs it at 04:00 (under the shade).
+- Deploy 2026-12-26 10:48 (PASS). Real restart test 10:50:37: TERM -> new Firefox 5 s later, heartbeat re-armed 1 s after start.
+  The journal lines at 10:43:51-10:44:04 that read "watchdog: kernel: ... GPU HANG ... Renderer [2001]: restarting" are from
+  the pre-deploy test (fake kernel log, fake restart command); the only real hang is 09:41:39.
+  Main-process RSS was ~557 MB after only 10 min, about the same as after 11 days (552 MB): no slow leak seen in the parent.
+- Software WebRender (`gfx.webrender.software`), measured 2026-12-26 on the real display with a second Firefox (temp profile,
+  --no-remote, same page via a proxy; kiosk kept running behind it), 15 s settle + 40 s, % of one core (i5-8400T, 6 cores):
+  test instance HW 64.4 / 60.7 %, SW 104.5 / 107.0 % (+43 points); its GPU render-engine time 42 / 38 % -> 0 %. Xorg CPU
+  +2 points with SW. The kiosk Firefox alone: 40-43 % CPU, ~40 % GPU render engine (rain flare + meteogram).
+  Not switched (owner's call). Shots: shots/20261226-105457-wr-test-hw.png, -105606-wr-test-sw.png.
 - All of it logs under `dashboard-kiosk`: `journalctl -t dashboard-kiosk`. To work on Firefox by hand:
   `systemctl --user stop dashboard-watchdog` (and start it again after). Test tabs don't trip it (hidden-tab heartbeat).
 
