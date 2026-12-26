@@ -1,0 +1,64 @@
+#!/bin/bash
+# Kiosk watchdog (systemd user service dashboard-watchdog.service). Restarts the kiosk Firefox through
+# ~/bin/dashboard-kiosk-restart when
+#  (a) the kernel logs an i915 GPU hang ("GPU HANG" / "context reset due to GPU hang"). jim reads the kernel journal
+#      through the adm group, so no sudo is needed. 2026-12-26 09:41: after such a hang Firefox kept running its timers
+#      (data fetches, layout posts every 5 min) but showed a frozen, broken frame, so (b) alone would not catch it.
+#  (b) the page's heartbeat stops: main.js posts one every 60 s from inside an animation frame to php/layout-log.php,
+#      which rewrites /var/lib/dashboard/heartbeat.json. Stale = older than HB_MAX. This catches a crashed or hung tab.
+#      Only armed once a heartbeat newer than the current Firefox's start has been seen, so a page without the heartbeat
+#      code (old main.js, error page at boot) never causes restarts.
+# Rate limit: at least MIN_GAP between watchdog restarts; after MAX_PER_HOUR restarts in an hour, one per BACKOFF.
+# Everything is logged under the dashboard-kiosk tag. Stop it: systemctl --user stop dashboard-watchdog
+set -uo pipefail
+HB=${DASHBOARD_HEARTBEAT:-/var/lib/dashboard/heartbeat.json}
+HB_MAX=${WD_HB_MAX:-180} CHECK=${WD_CHECK:-30} MIN_GAP=${WD_MIN_GAP:-120} MAX_PER_HOUR=6 BACKOFF=1800
+RESTART=${WD_RESTART:-$HOME/bin/dashboard-kiosk-restart}
+KERNEL_CMD=${WD_KERNEL_CMD:-journalctl -k -f -n 0 -o cat}      # overrides: tests only
+log() { logger -t dashboard-kiosk "watchdog: $*"; }
+launcher() { pgrep -u "$(id -u)" -f '^/bin/bash /home/jim/bin/dashboard-kiosk$' | head -1; }
+kiosk_ff() { local l; l=$(launcher); [[ -n $l ]] && pgrep -u "$(id -u)" -P "$l" -x firefox-bin | head -1; }
+
+STATE=${WD_STATE:-${XDG_RUNTIME_DIR:-/tmp}/dashboard-watchdog.restarts}     # epoch of each watchdog restart (shared by both loops)
+: > "$STATE"
+restart() {   # restart <reason>; honours the rate limit
+  local now; now=$(date +%s)
+  local recent; recent=$(awk -v t=$((now - 3600)) '$1 > t' "$STATE" | wc -l)
+  local last; last=$(tail -1 "$STATE"); last=${last:-0}
+  local gap=$MIN_GAP; (( recent >= MAX_PER_HOUR )) && gap=$BACKOFF
+  if (( now - last < gap )); then log "$1: skipped, last restart $((now - last))s ago (limit ${gap}s, $recent in the last hour)"; return; fi
+  echo "$now" >> "$STATE"
+  log "$1: restarting the kiosk Firefox"
+  "$RESTART" "watchdog: $1" >/dev/null
+}
+
+# (a) kernel follower
+kernel_loop() {
+  $KERNEL_CMD 2>&1 | while IFS= read -r line; do
+    if [[ $line =~ GPU\ HANG|context\ reset\ due\ to\ GPU\ hang ]]; then restart "kernel: ${line:0:160}"; fi
+  done
+  log "kernel journal follower ended"; return 1
+}
+
+# (b) heartbeat
+heartbeat_loop() {
+  local warned=""
+  while sleep "$CHECK"; do
+    [[ -e $HOME/.config/dashboard-kiosk.off ]] && continue
+    local ff; ff=$(kiosk_ff); [[ -n $ff ]] || continue
+    local now up start hb
+    now=$(date +%s); up=$(ps -o etimes= -p "$ff" | tr -d ' '); [[ -n $up ]] || continue
+    start=$((now - up)); hb=$(stat -c %Y "$HB" 2>/dev/null || echo 0)
+    if (( hb <= start )); then   # not armed for this Firefox yet
+      if (( up > 600 )) && [[ $warned != "$ff" ]]; then log "no heartbeat from firefox pid $ff in ${up}s; heartbeat check not armed for it"; warned=$ff; fi
+      continue
+    fi
+    (( now - hb > HB_MAX )) && restart "heartbeat: last one $((now - hb))s ago (firefox pid $ff, up ${up}s)"
+  done
+}
+
+log "started (kernel: i915 GPU hang; heartbeat: $HB older than ${HB_MAX}s)"
+kernel_loop & heartbeat_loop & wait -n
+log "a check loop exited; exiting so systemd restarts the watchdog"
+kill 0 2>/dev/null
+exit 1

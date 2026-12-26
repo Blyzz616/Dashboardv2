@@ -188,6 +188,23 @@ CPU (total, % of one core): no flare 145.2 / 138.9 / 135.1; unmasked -3 141.2, -
 Data fix: currently.json (call.sh) has a top-level `icon` and `weather` = description; flare.js read `weather.icon`,
 so rain/snow from the icon never fired. Now reads `icon`, and also the description (rain|drizzle|shower|thunder, snow|sleet).
 
+## Kiosk watchdog (branch `kiosk-watchdog`, deploy/kiosk-watchdog.sh, 2026-12-26)
+- Incident 2026-12-26 09:41:39: i915 "GPU HANG ... in Renderer [1993]" (ecode 9:1:85dffffb, rcs0 preemption timeout), context
+  reset. Firefox (up 11 days) kept running and its timers kept fetching data and posting layout records every 5 min, but the
+  screen showed a frozen, broken frame. `pkill -f firefox-bin` then killed only the tab processes (the main process's
+  command line is `/usr/bin/firefox --kiosk ...`), leaving Firefox on "Gah. Your tab just crashed" with nothing for the
+  launcher to restart. Recovered 10:40 by stopping the launcher's firefox-bin child.
+- `~/bin/dashboard-watchdog` (systemd **user** service `dashboard-watchdog`, no sudo at runtime): restarts the kiosk Firefox on
+  (a) a kernel "GPU HANG" / "context reset due to GPU hang" line (`journalctl -k -f`; jim reads it through `adm`), or
+  (b) a stale page heartbeat: `/var/lib/dashboard/heartbeat.json` older than 3 min. main.js posts it every 60 s from inside an
+  animation frame (hidden tab: plain post) to `php/layout-log.php`, which only rewrites heartbeat.json. Armed only after a
+  heartbeat from the current Firefox. Rate limit 2 min between restarts, 30 min after 6 in an hour.
+  Whether animation frames stop during a GPU hang is **unverified**; (a) is the dependable trigger for that case.
+- `~/bin/dashboard-kiosk-restart <reason>`: the one way to restart the kiosk Firefox (TERM the launcher's child, KILL after 15 s,
+  wait for the new pid). Never `pkill -f firefox-bin`. `dashboard-kiosk-nightly.timer` runs it at 04:00 (under the shade).
+- All of it logs under `dashboard-kiosk`: `journalctl -t dashboard-kiosk`. To work on Firefox by hand:
+  `systemctl --user stop dashboard-watchdog` (and start it again after). Test tabs don't trip it (hidden-tab heartbeat).
+
 ## Kiosk mode (branch `kiosk`, deploy/kiosk.sh)
 - 2026-12-14 08:09 the box rebooted and sat at the GDM greeter: there was no auto-login and the kiosk session had
   always been started by hand. kiosk.sh adds GDM auto-login (jim), `~/bin/dashboard-kiosk` (Firefox `--kiosk`,

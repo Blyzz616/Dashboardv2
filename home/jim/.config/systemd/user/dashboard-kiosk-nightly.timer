@@ -1,0 +1,10 @@
+# 04:00 local: quiet time, under the night shade (22:00-06:00). The page draws the shade as soon as it loads.
+[Unit]
+Description=Dashboard kiosk nightly Firefox restart at 04:00
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

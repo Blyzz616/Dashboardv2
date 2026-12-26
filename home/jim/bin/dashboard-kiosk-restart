@@ -1,0 +1,38 @@
+#!/bin/bash
+# dashboard-kiosk-restart <reason>: restart the kiosk Firefox. Stops the launcher's own firefox-bin child (SIGTERM, then
+# SIGKILL after 15 s); ~/bin/dashboard-kiosk notices the exit and starts a new one after 5 s.
+# Used by ~/bin/dashboard-watchdog (GPU hang / lost heartbeat) and dashboard-kiosk-nightly.timer (04:00).
+# Logs under the dashboard-kiosk tag. Exit: 0 restarted, 1 nothing to restart / kiosk off, 2 failed.
+#
+# Only the launcher's direct child is touched: never `pkill -f firefox-bin`. The main process's command line is
+# "/usr/bin/firefox --kiosk ...", so that pattern only matches (and kills) the tab processes, leaving Firefox on its
+# "tab crashed" page with nothing for the launcher to restart (seen 2026-12-26).
+set -uo pipefail
+reason=${1:-manual}
+log() { logger -t dashboard-kiosk "restart ($reason): $*"; echo "$*"; }
+OFF=$HOME/.config/dashboard-kiosk.off
+launcher() { pgrep -u "$(id -u)" -f '^/bin/bash /home/jim/bin/dashboard-kiosk$' | head -1; }
+kiosk_ff() { local l; l=$(launcher); [[ -n $l ]] && pgrep -u "$(id -u)" -P "$l" -x firefox-bin | head -1; }
+
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/dashboard-kiosk-restart.lock"
+flock -w 60 9 || { log "another restart is still running; skipped"; exit 1; }
+[[ -e $OFF ]] && { log "kiosk is off ($OFF); not restarting"; exit 1; }
+[[ -n $(launcher) ]] || { log "launcher ~/bin/dashboard-kiosk is not running; nothing to restart"; exit 1; }
+old=$(kiosk_ff)
+[[ -n $old ]] || { log "no kiosk Firefox running (launcher between restarts?); nothing to do"; exit 1; }
+
+log "stopping firefox pid $old (up $(ps -o etimes= -p "$old" | tr -d ' ')s, rss $(( $(ps -o rss= -p "$old") / 1024 )) MB)"
+kill -TERM "$old" 2>/dev/null
+for _ in $(seq 15); do kill -0 "$old" 2>/dev/null || break; sleep 1; done
+if kill -0 "$old" 2>/dev/null; then
+  log "pid $old still running after 15 s; SIGKILL"
+  kill -KILL "$old" 2>/dev/null; sleep 2
+  kill -0 "$old" 2>/dev/null && { log "FAILED: pid $old survived SIGKILL"; exit 2; }
+fi
+for _ in $(seq 60); do
+  new=$(kiosk_ff)
+  [[ -n $new && $new != "$old" ]] && { log "ok: new firefox pid $new"; exit 0; }
+  sleep 1
+done
+log "FAILED: no new kiosk Firefox within 60 s (launcher crash-loop backoff, or kiosk switched off)"
+exit 2

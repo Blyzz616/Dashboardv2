@@ -1,0 +1,7 @@
+# Nightly kiosk Firefox restart (clears long-running state); started by dashboard-kiosk-nightly.timer.
+[Unit]
+Description=Dashboard kiosk nightly Firefox restart
+
+[Service]
+Type=oneshot
+ExecStart=/home/jim/bin/dashboard-kiosk-restart nightly

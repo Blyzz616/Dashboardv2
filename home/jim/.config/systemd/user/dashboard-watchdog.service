@@ -1,0 +1,13 @@
+# Kiosk watchdog: restarts the kiosk Firefox on an i915 GPU hang or a lost page heartbeat (~/bin/dashboard-watchdog).
+# Repo Dashboardv2; installed by deploy/kiosk-watchdog.sh. systemctl --user status dashboard-watchdog
+[Unit]
+Description=Dashboard kiosk watchdog (GPU hang / page heartbeat)
+After=graphical-session.target
+
+[Service]
+ExecStart=/home/jim/bin/dashboard-watchdog
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
