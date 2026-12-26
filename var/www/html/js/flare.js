@@ -3,10 +3,13 @@
  *
  * - #flare-frost: static frost image at the screen edges (img/flare/frost.png, 1360x768, transparent centre). Only its
  *   opacity changes, from the temperature: 0 above 0 C, 0.15 at 0 C up to 0.5 at -10 C, faded over FROST_FADE_S.
- * - #flare-fx:    rain / snow / leaves, timer-paced (default 24 fps), half resolution, scaled up by CSS.
+ * - #flare-fx:    rain / snow / leaves, timer-paced (default 24 fps), half resolution, scaled up by CSS. The buffer is
+ *   sized from the canvas's own on-screen box (ResizeObserver + resize), drawn with the exact buffer/box scale and
+ *   cleared in buffer pixels, so a fractional size (odd CSS height, devicePixelRatio 1.25) leaves no uncleared row.
  * - No loop at all when nothing animated is active, when the page is hidden, or while the night shade is on.
  * - Off switches: php/flare.local.json ("enabled": false, re-read every 5 min) and ?flare=off.
- * - Self-throttle: if frames run long or late, halve the frame rate; below 6 fps switch the animation off.
+ * - Self-throttle: if frames run long or late in two 5-s windows in a row, halve the frame rate; below 6 fps switch the
+ *   animation off. Windows with a pause (hidden/occluded tab, gap > 0.5 s) or an unfocused window are not judged.
  * - #flare-front (clock interaction, see below): rain beads and packed snow caps on the clock digits, drawn just over
  *   the clock (z-index 50: under the night shade and alerts). Off switch: "effects": { "clock": false }.
  *
@@ -74,7 +77,7 @@
       l.leaves = clamp((Math.max(wind, gust - (LEAF_GUST - LEAF_WIND)) - LEAF_WIND) / (LEAF_FULL - LEAF_WIND), 0, 1) || 0.001;
     }
     // wind_deg is where the wind comes FROM; motion goes the other way. East = right, like the vane.
-    return Object.assign(l, { windX: -Math.sin(deg * Math.PI / 180), windSpeed: wind });
+    return Object.assign(l, { windX: -Math.sin(deg * Math.PI / 180), windSpeed: wind, temp: Number.isFinite(temp) ? temp : null });
   }
 
   function testLevels() {
@@ -82,7 +85,8 @@
     const on = k => (e.includes(k) || e.includes('all')) ? lvl : 0;
     const frostLvl = qs.has('temp') ? levelsFromWeather({ temp: Number(qs.get('temp')) }).frost : on('frost');
     return { frost: frostLvl, rain: on('rain'), snow: on('snow'), leaves: on('leaves'),
-             windX: Number(qs.get('windx') || 0.6), windSpeed: Number(qs.get('wind') || 12) };
+             windX: Number(qs.get('windx') || 0.6), windSpeed: Number(qs.get('wind') || 12),
+             temp: qs.has('temp') ? Number(qs.get('temp')) : null };
   }
 
   async function refresh() {
@@ -113,15 +117,31 @@
   }
 
   // ---------- setup ----------
+  // the canvas's own box (CSS px, may be fractional), not innerWidth/innerHeight (which include scrollbars)
+  function boxSize() { const b = fx.getBoundingClientRect(); return [b.width || window.innerWidth, b.height || window.innerHeight]; }
+  let SX = 0.5, SY = 0.5;
   function sizeCanvases() {
     res = clamp(Number(cfg.resolution) || 0.5, 0.25, 1);
-    W = window.innerWidth; H = window.innerHeight;
-    fx.width = Math.round(W * res); fx.height = Math.round(H * res);
-    fctx.setTransform(res, 0, 0, res, 0, 0);                 // draw in CSS pixels
+    [W, H] = boxSize();
+    fx.width = Math.max(1, Math.round(W * res)); fx.height = Math.max(1, Math.round(H * res));
+    SX = fx.width / W; SY = fx.height / H;                   // exact buffer/box scale (draw in CSS pixels)
+    fctx.setTransform(SX, 0, 0, SY, 0, 0);
+  }
+  function sizeChanged() {
+    const [w, h] = boxSize();
+    return Math.abs(w - W) > 0.5 || Math.abs(h - H) > 0.5 || res !== clamp(Number(cfg.resolution) || 0.5, 0.25, 1);
+  }
+  function clearFx() {                                       // whole buffer, in buffer pixels
+    fctx.setTransform(1, 0, 0, 1, 0, 0); fctx.clearRect(0, 0, fx.width, fx.height); fctx.setTransform(SX, 0, 0, SY, 0, 0);
+  }
+  function onResize() {
+    if (!sizeChanged()) return;
+    sizeCanvases(); apply(); clockText = '';                // clock mask/front canvas re-measured on the next step
+    if (timer === null) stop();                              // loop stopped: clear the old picture, repaint caps
   }
 
   function apply() {
-    if (fx.width !== Math.round(window.innerWidth * clamp(Number(cfg.resolution) || 0.5, 0.25, 1))) sizeCanvases();
+    if (sizeChanged()) sizeCanvases();
     setFrost(want.frost);
     const nRain = want.rain ? Math.round(40 + 260 * want.rain) : 0;      // 40 .. 300
     const nSnow = want.snow ? Math.round(40 + 260 * want.snow) : 0;
@@ -172,12 +192,12 @@
     const tx = Math.tan(tilt);
     for (let i = 0; i < drops.length; i++) {
       const d = drops[i], px = d.x, py = d.y; d.y += d.v * dt; d.x += d.v * tx * dt;
-      if ((CFX_ON && rainHit(px, py, d.x, d.y)) || d.y > H + 20 || d.x < -W * 0.3 || d.x > W * 1.3) drops[i] = newDrop(false);
+      if ((CFX_ON && rainHit(px, py, d.x, d.y)) || d.y - d.len > H + 2 || d.x < -W * 0.3 || d.x > W * 1.3) drops[i] = newDrop(false);
     }
     const drift = want.windX * Math.min(want.windSpeed, 15) * 4;
     for (let i = 0; i < flakes.length; i++) {
       const f = flakes[i], px = f.x, py = f.y; f.ph += dt * 1.3; f.y += f.v * dt; f.x += (drift + Math.sin(f.ph) * 12) * dt;
-      if (f.y > H + 5 || (CFX_ON && snowLand(f, px, py))) flakes[i] = newFlake(false);
+      if (f.y - f.r > H + 1 || (CFX_ON && snowLand(f, px, py))) flakes[i] = newFlake(false);
       else if (f.x < -5) f.x += W + 10; else if (f.x > W + 5) f.x -= W + 10;
     }
     for (let i = 0; i < leaves.length; i++) {
@@ -189,7 +209,7 @@
   }
 
   function draw(tx) {
-    fctx.clearRect(0, 0, W, H);
+    clearFx();
     if (drops.length) {                                     // all streaks in 3 alpha buckets = 3 strokes per frame
       fctx.lineWidth = RAIN.width;
       for (let b = 0; b < 3; b++) {
@@ -242,9 +262,11 @@
   // Night shade: the page doesn't draw, but snow keeps landing (10 steps of 0.1 s per second, nothing drawn), so the caps
   //   are there when the shade lifts.
   // After the snow stops: caps stay (no melting); a 1-s idle check still sloughs a cap when its digit changes, and the
-  //   loop runs only while chunks/grains/beads are moving.
+  //   loop runs only while chunks/grains/beads are moving. Above 0 C they melt (MELT, below).
   // On unless php/flare.local.json has "effects": { "clock": false } (or flare is off); white flakes come with it.
-  // Test knobs (test mode only): accel=N (snow build-up xN), prefill=1 (start with caps from simulated flake paths), seed=N (repeatable
+  // Test knobs (test mode only): temp=C (temperature for melt and frost), melt=K (melt xK), beads=2|3 (bead
+  //   variants), probe=1|N (every 20|N s: canvas size/scale + lit fraction of the last buffer rows; console + overlay),
+  //   accel=N (snow build-up xN), prefill=1 (start with caps from simulated flake paths), seed=N (repeatable
   //   prefill/lumps/cuts), freeze=MS (stop all animation MS after a slough starts), clockdebug=1 (mask: red solid,
   //   blue counters, green snow-holding surfaces), white=0 (2x grey-blue flakes), shade=S (act as if the night shade
   //   were on for the first S seconds).
@@ -252,6 +274,11 @@
   let CFX_ON = false;                                                   // set by refresh(): CFX_OK and the config switch
   const CELL = 4, GRAV = 1800, AIR_MAX = 3, REPOSE_TAN = Math.tan(37 * Math.PI / 180), EDGE = 5;
   const BEAD = { p: 0.12, max: 60, r: 1.8, alpha: 0.34, life: 4, slideG: 900 };
+  const BEAD_VARIANTS = { 2: { r: 2.1, alpha: 0.44 }, 3: { r: 2.4, alpha: 0.54 } };   // test: beads=2|3 (more visible)
+  if (test && BEAD_VARIANTS[qs.get('beads')]) Object.assign(BEAD, BEAD_VARIANTS[qs.get('beads')]);
+  // Melt: above 0 C caps shrink from the top and faster at their ends (no slough): a full CAP.max cap in about
+  // MELT.fullS s, MELT.rainK x faster while it rains. At or below 0 C (or no temperature) they stay. Every MELT_EVERY_S s.
+  const MELT = { fullS: 35 * 60, rainK: 3, endK: 1.5 }, MELT_EVERY_S = 5;
   const CAP = { max: 8, acc: 0.25 * (test ? Number(qs.get('accel') || 1) : 1), repose: CELL * REPOSE_TAN, overhang: 3 };
   const SEC10 = { max: 2.5, accMul: 15 };                              // tens of seconds: thin layer, sloughs every 10 s
   const UNITS_S = 7;                                                   // "HH:MM:SS" index of the units-of-seconds digit
@@ -380,7 +407,7 @@
     }
     const top = grid.y0 - 40, h = grid.rows * CELL + 60;
     front.style.top = top + 'px'; front.style.width = W + 'px'; front.style.height = h + 'px';
-    front.width = W; front.height = h; capLayer.width = W; capLayer.height = h;
+    front.width = Math.round(W); front.height = h; capLayer.width = front.width; capLayer.height = h;
     front.dataset.top = top; capsDirty = true;
   }
 
@@ -621,7 +648,7 @@
       if (old && prevText.length === t.length) for (let i = 0; i < t.length; i++) if (t[i] !== prevText[i]) slough(old.digits[i]);
       clockText = t; grid = buildGrid(old);
       if (!grid) return;
-      if (!old || old.x0 !== grid.x0 || old.y0 !== grid.y0 || old.rows !== grid.rows) sizeFront();
+      if (!old || old.x0 !== grid.x0 || old.y0 !== grid.y0 || old.rows !== grid.rows || front.width !== Math.round(W)) sizeFront();
       if (!old && test && qs.get('prefill') === '1') prefill();
       for (const b of beads) {                                  // shaken loose: beads the new mask doesn't support fall
         if (b.fall) continue;
@@ -655,11 +682,11 @@
       b.y = grid.y0 + b.r * CELL;
       if (Math.abs(b.vx) < 8) b.age += dt;
     }
-    beads = beads.filter(b => b.age < BEAD.life && b.y < H + 10);
+    beads = beads.filter(b => b.age < BEAD.life && b.y - 20 < H);   // falling drips: streak up to 18 px above b.y
     // chunks and grains: hard timeout AIR_MAX s
     chunks = chunks.filter(ch => { const keep = stepChunk(ch, dt) && ch.t < AIR_MAX && ch.y + ch.dy < H; if (!keep) cst.maxAir = Math.max(cst.maxAir, ch.t); return keep; });
     for (const g of grains) { g.t += dt; g.vy += GRAV * dt; g.x += g.vx * dt; g.y += g.vy * dt; g.vx *= Math.exp(-1.5 * dt); }
-    grains = grains.filter(g => { const keep = g.t < AIR_MAX && g.y < H; if (!keep) cst.maxAir = Math.max(cst.maxAir, g.t); return keep; });
+    grains = grains.filter(g => { const keep = g.t < AIR_MAX && g.y - g.r < H; if (!keep) cst.maxAir = Math.max(cst.maxAir, g.t); return keep; });
     // caps: settle + redraw at most 2x per second, only when there is snow to draw (or to clear), not under the shade
     const now = performance.now();
     if (capsDirty && now - capT > 500 && !shaded()) redrawCaps(now);
@@ -755,6 +782,43 @@
     cst.frontMs.push(performance.now() - t0);
   }
 
+  function meltTick() {
+    if (!CFX_ON || !grid || want.temp == null || !(want.temp > 0)) return;
+    const k = (test ? Number(qs.get('melt') || 1) : 1) * (want.rain > 0 ? MELT.rainK : 1);
+    const d = CAP.max / MELT.fullS * k * MELT_EVERY_S;
+    let any = false;
+    for (const D of grid.digits) for (const e of D.ents) {
+      if (e.depth <= 0) continue;
+      const ends = (e.L && e.L.hold && e.L.depth >= 0.4 ? 0 : 1) + (e.R && e.R.hold && e.R.depth >= 0.4 ? 0 : 1);
+      e.depth = Math.max(0, e.depth - d * (1 + MELT.endK * ends));   // the cap's ends go first, so it shrinks inward
+      any = true;
+    }
+    if (!any) return;
+    capsDirty = true;
+    if (timer === null && !shaded()) paintIdle();
+  }
+
+  // test probe: is anything left in the bottom rows of the fx buffer (a band) right after a frame?
+  let probeBox = null;
+  function probe() {
+    const w = fx.width, h = fx.height, d = fctx.getImageData(0, 0, w, h).data, lit = new Float64Array(h);
+    for (let y = 0; y < h; y++) { let n = 0; for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 8) n++; lit[y] = n / w; }
+    const mean = lit.reduce((a, b) => a + b, 0) / h;
+    const out = { inner: [window.innerWidth, window.innerHeight], dpr: window.devicePixelRatio, box: [+W.toFixed(2), +H.toFixed(2)],
+                  buf: [w, h], scale: [+SX.toFixed(4), +SY.toFixed(4)], fps, throttled: stats.throttled.length,
+                  rows_mean: +mean.toFixed(4), last4: Array.from(lit.slice(h - 4), v => +v.toFixed(4)),
+                  band: lit[h - 1] > Math.max(3 * mean, 0.02) || lit[h - 2] > Math.max(3 * mean, 0.02) };
+    console.log('flare probe', JSON.stringify(out));
+    if (!probeBox) {
+      probeBox = document.createElement('div');
+      probeBox.style.cssText = 'position:fixed;left:4px;top:4px;z-index:99999;font:12px monospace;color:#ccc;background:rgba(0,0,0,.75);padding:4px;max-width:60vw';
+      document.body.appendChild(probeBox);
+    }
+    probeBox.textContent = 'flare probe ' + new Date().toLocaleTimeString() + ': ' + JSON.stringify(out);
+    if (qs.get('report') === '1') fetch('/flare-probe', { method: 'POST', body: JSON.stringify(out) }).catch(() => {});
+    return out;
+  }
+
   // every second while the loop is stopped:
   // - night shade: nothing drawn, but snow keeps landing and digits keep sloughing, so the caps are there at 06:00
   // - no weather left (caps only): watch the clock; a changed digit sloughs, and the loop runs while its chunks fall
@@ -790,12 +854,12 @@
 
   function animate() {
     if (!animating()) { stop(); return; }
-    if (timer === null) { lastT = performance.now(); timer = setTimeout(tick, 0); }
+    if (timer === null) { lastT = performance.now(); resetStats(lastT); timer = setTimeout(tick, 0); }
   }
   function stop() {
     if (timer !== null) { clearTimeout(timer); timer = null; }
     if (frozen) return;                                     // test still frame (freeze=MS)
-    if (fx.width) fctx.clearRect(0, 0, W, H);
+    if (fx.width) clearFx();
     paintIdle();                                            // caps stay on screen while the loop is stopped
   }
 
@@ -805,7 +869,9 @@
     if (!animating()) { stop(); return; }
     const t0 = performance.now();
     const dt = Math.min(0.1, (t0 - lastT) / 1000);
-    stats.gaps.push(t0 - lastT); lastT = t0;
+    if (t0 - lastT > PAUSE_MS) resetStats(t0);               // a pause (occluded/background, suspended): not judged
+    else stats.gaps.push(t0 - lastT);
+    lastT = t0;
     draw(step(dt));
     const t1 = performance.now();
     stats.drawMs.push(t1 - t0); stats.frames++;
@@ -827,6 +893,12 @@
                              front_max: Math.max(0, ...cst.frontMs) } : undefined };
   }
 
+  // throttle bookkeeping: a 5-s window is judged only if the page was visible and focused all through it
+  const PAUSE_MS = 500;
+  let badWindows = 0, unfocused = false;
+  function resetStats(now) {
+    stats.frames = 0; stats.drawMs = []; stats.gaps = []; stats.since = now; cst.frontMs = []; unfocused = !document.hasFocus();
+  }
   function selfCheck(now) {
     const s = summary(now);
     window.DashFlare.last = s;
@@ -834,15 +906,19 @@
       fetch('/flare-stats', { method: 'POST', body: JSON.stringify(Object.assign({ effect: qs.get('effect'), t: Date.now() }, s)) }).catch(() => {});
     }
     // Too slow: draw takes > 40% of the frame budget, or frames arrive far later than asked (busy main thread).
-    if (!test || qs.get('throttle') === '1') {
-      if (s.draw_avg > 0.4 * 1000 / fps || s.fps_actual < 0.6 * fps) {
+    const judged = !unfocused && document.hasFocus() && !document.hidden;
+    if ((!test || qs.get('throttle') === '1') && judged) {
+      const slow = s.draw_avg > 0.4 * 1000 / fps || s.fps_actual < 0.6 * fps;
+      badWindows = slow ? badWindows + 1 : 0;
+      if (badWindows >= 2) {
+        badWindows = 0;
         fps = Math.floor(fps / 2);
         stats.throttled.push({ at: new Date().toISOString(), fps, draw_avg: s.draw_avg, fps_actual: s.fps_actual });
         console.warn('flare: slow frames, frame rate lowered to', fps, s);
         if (fps < 6) { disabled = true; console.warn('flare: switched off until reload'); stop(); }
       }
     }
-    stats.frames = 0; stats.drawMs = []; stats.gaps = []; stats.since = now; cst.frontMs = [];
+    resetStats(now);
   }
 
   // ---------- start ----------
@@ -861,12 +937,18 @@
     setInterval(refresh, 300000);                            // data + flare.local.json, like the rest of the page
     setInterval(animate, 60000);                             // resume after the night shade lifts
     document.addEventListener('visibilitychange', animate);
-    window.addEventListener('resize', () => { sizeCanvases(); apply(); clockText = ''; });
+    window.addEventListener('resize', onResize);
+    if (window.ResizeObserver) new ResizeObserver(onResize).observe(fx);
+    window.addEventListener('blur', () => { unfocused = true; });
+    window.addEventListener('focus', () => resetStats(performance.now()));
+    if (CFX_OK) setInterval(meltTick, MELT_EVERY_S * 1000);
+    if (test && Number(qs.get('probe')) >= 1) setInterval(probe, (Number(qs.get('probe')) === 1 ? 20 : Number(qs.get('probe'))) * 1000);
     if (CFX_OK && document.fonts) document.fonts.ready.then(() => { clockText = ''; grid = null; });   // re-measure with timefont
     if (CFX_OK) setInterval(cfxIdle, 1000);
   }
 
   window.DashFlare = { levelsFromWeather, summary: () => summary(performance.now()), stats, get want() { return want; }, last: null,
+                      status: () => ({ fps, throttled: stats.throttled.length, off: disabled }), probe: () => probe(),
                       get grid() { return grid; }, get beads() { return beads; }, get chunks() { return chunks; }, get grains() { return grains; } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

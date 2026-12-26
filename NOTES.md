@@ -191,6 +191,24 @@ CPU (total, % of one core): no flare 145.2 / 138.9 / 135.1; unmasked -3 141.2, -
 Data fix: currently.json (call.sh) has a top-level `icon` and `weather` = description; flare.js read `weather.icon`,
 so rain/snow from the icon never fired. Now reads `icon`, and also the description (rain|drizzle|shower|thunder, snow|sleet).
 
+## Flare fixes (branch `flare-fixes`, deploy/flare-fixes.sh, 2026-12-26)
+- Rain band along the bottom edge in desktop Chrome (Windows, dpr 1.25): the canvas buffer was sized from
+  innerWidth/Height and cleared in CSS px. At dpr 1.25 the viewport is fractional (743.2 CSS px) while innerHeight
+  says 743, so the clear covered 371.5 of 372 buffer rows; Chrome keeps the half-covered row, so every drop crossing
+  it left a dot. Firefox clears it, so the kiosk never showed it. Fix: buffer from the canvas's own box
+  (ResizeObserver + resize), exact scale, clear in buffer px; particles recycle only fully off-screen.
+  Owner confirmed in Chrome after deploy: band gone. Test: `?flare=test&effect=rain&intensity=1&probe=10` (overlay +
+  console: size, scale, "band": true/false from the last buffer rows).
+- Melt: above 0 C caps shrink (top + ends first), full cap ~35 min, 3x in rain; at or below 0 C they stay.
+  Test: `temp=3&melt=60`.
+- Throttle: old code lowered fps after hide/show (stats window spanned the pause): reproduced 24->12->6. Now pauses
+  (> 0.5 s gap) and unfocused windows aren't judged, two slow windows in a row needed. heartbeat.json carries
+  `"flare": {fps, throttled, off}`; after deploy: fps 24, throttled 0.
+- main.js sends layout reports/heartbeats (and logs meteogram overflow) only when served from loopback (kiosk).
+- Bead look kept (owner, after shots of beads=2|3; knob stays for tests).
+- Before https://dashboard.blyzz.com/shots/20261226-164953-flare-fixes-before.png
+  After https://dashboard.blyzz.com/shots/20261226-165604-flare-fixes-after.png
+
 ## Clock rain/snow (branch `clock-snow`, deploy/clock-snow.sh, 2026-12-26)
 - What: js/flare.js draws rain beads and packed snow caps on the clock digits on `#flare-front` (z-index 50, over the
   clock only; the night shade 9999 and alerts 1000 stay above it). Prototype history: branch `clock-flare-proto`

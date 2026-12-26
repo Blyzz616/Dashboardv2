@@ -30,6 +30,10 @@ function updateForecastImage() {
     });
 }
 
+// The kiosk loads the page from loopback; php/layout-log.php accepts reports only from there (403 otherwise). Other
+// browsers (desktop checks) send no reports and log no layout warnings: the layout targets the 1360x768 kiosk.
+const IS_KIOSK = ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(location.hostname);
+
 // ---- Meteogram layout monitor (work item 2b) ----
 // After every (re)load of the forecast <object> (each 5-min refresh sets a new data URL), measure its
 // rendered box against its container and the rows around it, and POST it to php/layout-log.php
@@ -41,6 +45,7 @@ function rectOf(el) {
 }
 
 function reportForecastLayout(reason) {
+  if (!IS_KIOSK) return;
   const obj = document.getElementById('forecast-image');
   if (!obj) return;
   const o = rectOf(obj);
@@ -527,8 +532,12 @@ function scheduleMidnightReload() {
 // The animation frame is the point: on 2026-12-26 a GPU hang froze the screen while the page's plain timers kept
 // running, so a timer-only heartbeat would have looked healthy. A crashed tab sends nothing at all.
 // A hidden tab gets no animation frames (only during manual test tabs), so it sends a plain heartbeat instead.
+// It also carries flare.js's frame-rate state ({fps, throttled, off}), kept in heartbeat.json, to show the kiosk never
+// throttles. Sent from the kiosk only (IS_KIOSK).
 function sendHeartbeat(how) {
-  const body = JSON.stringify({ reason: 'heartbeat', how });
+  if (!IS_KIOSK) return;
+  const fl = window.DashFlare && window.DashFlare.status ? window.DashFlare.status() : null;   // fps / throttle state
+  const body = JSON.stringify({ reason: 'heartbeat', how, flare: fl });
   const sent = navigator.sendBeacon && navigator.sendBeacon('../php/layout-log.php', new Blob([body], { type: 'application/json' }));
   if (!sent) fetch('../php/layout-log.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }).catch(() => {});
 }

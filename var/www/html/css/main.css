@@ -383,12 +383,13 @@ body {
   z-index: 980;
 }
 
-/* Weather flare (item 9): layers behind all content, see js/flare.js */
+/* Weather flare (item 9): layers behind all content, see js/flare.js. 100% (not 100vw/vh): the fixed box is the visible
+   viewport without scrollbars; flare.js sizes the canvas buffer from this box. */
 .flare-layer {
   position: fixed;
   inset: 0;
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: 100%;
   z-index: -1;
   pointer-events: none;
 }
