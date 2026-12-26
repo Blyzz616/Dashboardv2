@@ -18,8 +18,12 @@ if (!is_array($in))                                                       { http
 // ~/bin/dashboard-watchdog checks. Not appended to layout.jsonl.
 if (($in['reason'] ?? '') === 'heartbeat') {
     $how = ($in['how'] ?? '') === 'hidden' ? 'hidden' : 'frame';
+    $hb  = ['time' => date('c'), 'how' => $how];
+    $fl  = $in['flare'] ?? null;                 // flare.js frame-rate state: fps now, throttle events, switched off
+    if (is_array($fl)) $hb['flare'] = ['fps' => (int) ($fl['fps'] ?? 0), 'throttled' => (int) ($fl['throttled'] ?? 0),
+                                       'off' => (bool) ($fl['off'] ?? false)];
     $tmp = LOG_DIR . '/.heartbeat.' . getmypid();
-    if (file_put_contents($tmp, json_encode(['time' => date('c'), 'how' => $how]) . "\n") === false) { http_response_code(500); exit; }
+    if (file_put_contents($tmp, json_encode($hb) . "\n") === false) { http_response_code(500); exit; }
     rename($tmp, LOG_DIR . '/heartbeat.json');
     http_response_code(204);
     exit;
