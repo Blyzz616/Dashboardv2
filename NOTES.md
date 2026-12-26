@@ -191,6 +191,25 @@ CPU (total, % of one core): no flare 145.2 / 138.9 / 135.1; unmasked -3 141.2, -
 Data fix: currently.json (call.sh) has a top-level `icon` and `weather` = description; flare.js read `weather.icon`,
 so rain/snow from the icon never fired. Now reads `icon`, and also the description (rain|drizzle|shower|thunder, snow|sleet).
 
+## Clock rain/snow (branch `clock-snow`, deploy/clock-snow.sh, 2026-12-26)
+- What: js/flare.js draws rain beads and packed snow caps on the clock digits on `#flare-front` (z-index 50, over the
+  clock only; the night shade 9999 and alerts 1000 stay above it). Prototype history: branch `clock-flare-proto`
+  (v1 7189097, v2 eb5c760, approved). Rules: snow lands only where a flake's real path (fall + drift + wobble) reaches a
+  surface flatter than 37 deg; counters (0 6 8 9) never get snow; small ledges do (approved as-is); caps settle to the
+  angle of repose, 8 px max (tens of seconds: 2.5 px, sloughs every 10 s); units of seconds are out of the mask (rain
+  and snow pass behind). Slough on a digit change: 2-3 column chunks fall straight down; flat surface -> caught (up to
+  the cap), steep -> breaks into grains along the slope; passing through a glyph/counter -> unseen; 3 s max in the air.
+- After the snow stops the caps stay until their digit changes (no melting yet: melt rule requested 2026-12-26).
+  Under the night shade snow keeps landing (no drawing), so caps are there at 06:00.
+- Off switch: `"effects": { "clock": false }` in php/flare.local.json (read every 5 min). Test: `?flare=test&...`
+  has it on; `&clockfx=0` off; test knobs accel, prefill=1, seed, freeze=MS, clockdebug=1 (red solid / blue counters /
+  green snow-holding surfaces), shade=S, white=0.
+- Cost (real display, 15 s settle + 40 s, total CPU % of one core, 24.0 fps): about +2 points in heavy rain and in
+  heavy snow (repeat runs vary +-1.5); draw 0.08 -> 0.28 ms (rain), 0.8 -> 1.0 ms (snow), worst frame 6 ms at a slough.
+- Deploy 2026-12-26 (owner PASS, f6bb2af): before https://dashboard.blyzz.com/shots/20261226-160553-clock-snow-before.png
+  after https://dashboard.blyzz.com/shots/20261226-161311-clock-snow-after.png (live, light rain), heavy-snow test tab
+  https://dashboard.blyzz.com/shots/20261226-161431-clock-snow-after-testtab-heavy-snow.png
+
 ## Kiosk watchdog (branch `kiosk-watchdog`, deploy/kiosk-watchdog.sh, 2026-12-26)
 - Incident 2026-12-26 09:41:39: i915 "GPU HANG ... in Renderer [1993]" (ecode 9:1:85dffffb, rcs0 preemption timeout), context
   reset. Firefox (up 11 days) kept running and its timers kept fetching data and posting layout records every 5 min, but the
