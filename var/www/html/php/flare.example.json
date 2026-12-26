@@ -3,5 +3,5 @@
   "max_fps": 24,
   "resolution": 0.5,
   "intensity": 1,
-  "effects": { "frost": true, "rain": true, "snow": true, "leaves": true }
+  "effects": { "frost": true, "rain": true, "snow": true, "leaves": true, "clock": true }
 }
