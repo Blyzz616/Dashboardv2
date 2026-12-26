@@ -29,8 +29,8 @@
   const RAIN = { width: 2, alpha: [0.17, 0.26], len: [10, 20], rgb: '190,205,225' };  // 3x (2026-12-14); 1x was width 1, alpha .10-.18, len 8-16, 170,190,215
   // Snow look (snow only; count and fall speed are not set here). r: [lo, hi] flake radius in CSS px; alpha: [lo, hi] per
   // flake, drawn in 3 buckets (3 fills per frame). Keep alpha[1] <= 0.46: a flake then never gets brighter than the
-  // #777 text. These are the original 1x values (same area and alpha as the old squares of half-width 0.8-1.6).
-  const SNOW = { r: [0.9, 1.8], alpha: [0.28, 0.28], rgb: '225,232,240' };
+  // #777 text.
+  const SNOW = { r: [1.3, 2.4], alpha: [0.34, 0.42], rgb: '230,236,244' };  // 2x (2026-12-26, measured 2.0x flake contrast); 1x was r .9-1.8, alpha .28, 225,232,240
   // Frost image opacity: FROST_MIN at 0 C .. FROST_MAX at FROST_FULL_C; changes fade over FROST_FADE_S seconds and are
   // ignored below FROST_STEP (so a 0.1 C wobble doesn't start a new fade every 5 min).
   const FROST_MIN = 0.15, FROST_MAX = 0.5, FROST_FADE_S = 180, FROST_STEP = 0.02;
