@@ -191,6 +191,20 @@ CPU (total, % of one core): no flare 145.2 / 138.9 / 135.1; unmasked -3 141.2, -
 Data fix: currently.json (call.sh) has a top-level `icon` and `weather` = description; flare.js read `weather.icon`,
 so rain/snow from the icon never fired. Now reads `icon`, and also the description (rain|drizzle|shower|thunder, snow|sleet).
 
+## Bead/snow slopes (branch `bead-slope`, deploy/bead-slope.sh, 2026-12-26)
+- Owner saw a rain bead resting on the steep upper-left curve of the 6. Cause: the bead's slope came from the
+  neighbouring 4-px columns searched +-2 rows; on a steep curve both were out of range, counted equal -> slope 0 ->
+  braked to rest. Now slopeOf() takes the slope from the glyph's anti-aliased coverage over a 5x5-cell (20 px) window,
+  for beads and snow. Beads on surfaces steeper than 37 deg always slide downhill (min 40 px/s, accelerating) and
+  never rest; they rest only on flatter tops/edges. Snow surfaces barely changed (small ledges kept; two ticks on the
+  8's waist now steep).
+- Test: `beaddebug=1` (rings: green resting, yellow moving, red sliding on steep). Heavy rain on 0 8 3 6 / 0 9 3 0:
+  55 beads seen on steep surfaces, 0 standing still between 1-s checks.
+- Deploy (owner PASS, 565b63b): kiosk heartbeat after: fps 24, throttled 0. CPU not re-measured (owner: heartbeat
+  is enough). Before https://dashboard.blyzz.com/shots/20261226-170452-bead-slope-before.png
+  after https://dashboard.blyzz.com/shots/20261226-170940-bead-slope-after.png (no rain then), heavy-rain debug tab
+  https://dashboard.blyzz.com/shots/20261226-171020-bead-slope-after-testtab-heavy-rain-debug.png
+
 ## Flare fixes (branch `flare-fixes`, deploy/flare-fixes.sh, 2026-12-26)
 - Rain band along the bottom edge in desktop Chrome (Windows, dpr 1.25): the canvas buffer was sized from
   innerWidth/Height and cleared in CSS px. At dpr 1.25 the viewport is fractional (743.2 CSS px) while innerHeight
