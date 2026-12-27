@@ -1,12 +1,17 @@
-// Function to display alert div for 1 minute every hour 
+// ---- Weather alerts (current/alerts.txt, written by call.sh) ----
+// Checked every 5 minutes. A new or changed alert shows for 60 s at once; an unchanged one again once an hour
+// (as before); when the file is gone (alert over) the box hides at once.
+let alertShown = '', alertShownAt = 0, alertHideTimer = null;
+function hideAlert() {
+  clearTimeout(alertHideTimer);
+  document.getElementById('alert-container').style.display = 'none';
+}
 function displayAlert(message) {
   const alertContainer = document.getElementById('alert-container');
   alertContainer.innerHTML = message;
   alertContainer.style.display = 'block';
-
-  setTimeout(() => {
-    alertContainer.style.display = 'none';
-  }, 60000); // Hide after 60 seconds
+  clearTimeout(alertHideTimer);
+  alertHideTimer = setTimeout(hideAlert, 60000); // Hide after 60 seconds
 }
 
 function updateForecastImage() {
@@ -107,7 +112,7 @@ function initForecastLayoutMonitor() {
 
 // Function to fetch alerts from server
 function fetchAlerts() {
-  fetch('../current/alerts.txt')
+  fetch('../current/alerts.txt', { cache: 'no-store' })
     .then(response => {
       if (!response.ok) {
         if (response.status !== 404) { // Check if it's not a "Not Found" error
@@ -119,8 +124,10 @@ function fetchAlerts() {
       return response.text();
     })
     .then(alertMessage => {
-      if (alertMessage.trim().length > 0) {
-        displayAlert(alertMessage.trim());
+      const msg = alertMessage.trim(), now = Date.now();
+      if (!msg) { if (alertShown) { hideAlert(); alertShown = ''; } return; }
+      if (msg !== alertShown || now - alertShownAt >= 3600000) {
+        displayAlert(msg); alertShown = msg; alertShownAt = now;
       }
     })
     .catch(error => {
@@ -197,8 +204,37 @@ function splitFlapEffect(newDescription) {
 // Initial alert check
 fetchAlerts();
 
-// Set interval to check for alert message every hour
-setInterval(fetchAlerts, 3600000); // Check every hour (3600000 milliseconds)
+// Check every 5 minutes, like the other data (call.sh runs every 5 min)
+setInterval(fetchAlerts, 300000);
+
+// ---- 7-day forecast refresh ----
+// PHP paints the row; every 5 min the icon and min/max of each day are refreshed from daily/plusN.json. Day
+// names, dates and holiday markers stay until the 00:06 reload. A file whose day isn't the one shown in that slot
+// (data-date; e.g. between midnight and the reload) is not applied; an invalid/missing file keeps what's shown.
+// Temperatures are cut to whole degrees like PHP's intval().
+function localYmd(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function renderForecastDay(i, d) {
+  const cond = document.getElementById(`condition-plus${i}`), mm = document.getElementById(`min-max-plus${i}`);
+  const day = cond && cond.closest('.day-container');
+  if (!day || !mm || !d || typeof d.dt !== 'number' || !/^\d\d[dn]$/.test(String(d.icon))
+      || !Number.isFinite(d.min) || !Number.isFinite(d.max)) return;
+  if (day.dataset.date && localYmd(new Date(d.dt * 1000)) !== day.dataset.date) return;
+  const img = cond.querySelector('img'), src = `img/weather/icon/${d.icon}.svg`;
+  if (img && img.getAttribute('src') !== src) { img.setAttribute('src', src); img.setAttribute('alt', ''); }
+  const text = `${Math.trunc(d.min)}\u00b0 / ${Math.trunc(d.max)}\u00b0`;
+  if (mm.textContent !== text) mm.textContent = text;
+  day.classList.remove('day-missing');
+}
+function updateSevenDay() {
+  for (let i = 1; i <= 7; i++) {
+    fetch(`../daily/plus${i}.json`, { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => renderForecastDay(i, d))
+      .catch(() => {});                                   // keep what's shown
+  }
+}
 
 function updateWindDirection() {
   Promise.all([
@@ -571,6 +607,9 @@ document.addEventListener('DOMContentLoaded', () => {
   // Current conditions initially and every 5 minutes (the call.sh cycle)
   updateCurrentConditions();
   setInterval(updateCurrentConditions, 300000);
+
+  // 7-day forecast icons + min/max (PHP painted them; refresh on the same 5-min cycle)
+  setInterval(updateSevenDay, 300000);
 
   // Update the forecast image every 5 minutes
   setInterval(updateForecastImage, 300000); // 300000 milliseconds = 5 minutes
