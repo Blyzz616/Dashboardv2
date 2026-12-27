@@ -1,10 +1,24 @@
 # NOTES
 
-## Current state (2026-12-15) — start here
-**Live == `main`.** Checked 2026-12-15 10:10: all 149 deployable files in `main` (`var/www/html`, `usr/local/bin/dashboard`,
-`home/jim/bin`, `home/jim/.config`, `etc`) are byte-identical to the server. The owner's work queue is empty: every item
-handed over so far is done and merged (last: 11 moon chevron 2x, 12 hidden pointer, rain 3x, 13 meteogram without the
-wind panel). No branch is pending; new work starts from `main`.
+## Current state (2026-12-26 18:00) — start here
+**Live == `main`** for every file a deploy touched (each deploy script verifies live == its pinned TARGET; last:
+`forecast-refresh` 339abec, merged into main). The owner's work queue is empty: every item handed over is done,
+deployed (owner PASS) and merged. No branch is pending; new work starts from `main`.
+
+Done 2026-12-20..26 (sections below have details): current-conditions refresh, kiosk watchdog
+(`dashboard-watchdog` + heartbeat), snow 2x, clock rain/snow (caps, slough, beads, melt), flare fixes (rain band at
+fractional dpr, throttle, kiosk-only layout/heartbeat posts), bead/snow slopes, forecast refresh (7-day + alerts every
+5 min, description from `.current`).
+
+Quick health check for a new session:
+- `ssh dashboard 'cat /var/lib/dashboard/heartbeat.json'` → fresh `time` (posted every minute by the kiosk page),
+  `"flare":{"fps":24,"throttled":0,"off":false}`.
+- `~/bin/shot check` and look at it (night shade 22:00–06:00 makes it black; shot refuses blank captures).
+- Drift check: compare `md5sum` of live files with `git show main:<path> | md5sum`.
+
+Test leftovers on the server (jim, harmless): `~/wr-test` (proxy.py, `ov/inject.html` = shade/alert hide only;
+not running), `~/flare-test/` (bundle drop dir). The deploy copy `~/dashboard-deploy/Dashboardv2` has branch
+`forecast-refresh` checked out; that is fine (installs are pinned).
 
 Box and access
 - Pop!_OS 22.04, GNOME 42 on **X11**, Apache 2.4 + PHP 8.1, docroot `/var/www/html`. Screen HDMI-1 1360x768.
@@ -36,6 +50,13 @@ How work is done (see CLAUDE.md rules 1–6)
 Front end at a glance
 - Top row: date + holiday markers, temperature/description/wind vane, meteogram (`img/yr.svg`, item 13 format). Clock row.
   Bottom row: sun dial, 7-day forecast with dates, moon (position/phase/chevron, `js/moon.js`).
+- Test tab recipe (2026-12-26): `~/wr-test/proxy.py PORT` (127.0.0.1) serves files from `~/wr-test/ov/` by path
+  (query ignored; e.g. `ov/js/main.js`, `ov/daily/plus1.json`, `ov/current/alerts.txt` replace the live ones), swallows
+  POSTs into `post.log` (use them as a reporter from injected JS), retitles the page "DashTest" and injects
+  `ov/inject.html`. Open: `eval "$(~/bin/shot --env)"; firefox --new-tab http://127.0.0.1:8766/?...`; close:
+  `xdotool search --name DashTest windowactivate --sync key ctrl+w`; stop: `kill $(cat pid)`. If inject polls
+  `/variant` to switch URLs, `ov/variant` must exist (else it navigates to a 404). Back up `ov` before, restore after.
+  Clock offset for tests: in the test copy of main.js, `updateClock` uses `new Date(Date.now() + (window.__clockOffset||0))`.
 - Weather flare behind all content (`js/flare.js`, `php/flare.php`; off switch `php/flare.local.json {"enabled":false}` or
   `?flare=off`; test mode `?flare=test&effect=rain|snow|leaves|frost&intensity=0..1&temp=-3`): frost image by temperature,
   rain 3x (`RAIN` constant), snow 2x (`SNOW` constant, branch `snow-visibility`), leaves.
@@ -132,9 +153,8 @@ Data and backend
 - Current conditions (branch `current-refresh`, 2026-12-20): `main.js updateCurrentConditions()` refreshes temperature, humidity,
   UVI, description, icon and sun times from `json/currently.json` every 5 min; wind text + vane every 5 min too (was 15).
   Before: icon/humidity/UVI were PHP-only and the temperature refresh looked up a non-existent `id="temp"`.
-  Still PHP-only: the 7-day forecast's icons and min/max (stale up to 6 h, until the 00:06 / 6 h reload). Date, day names and
-  holiday markers are PHP-only too but only change at midnight (reload at 00:06). Alerts are polled by JS hourly.
-  Known mismatch: `call.sh` takes the icon from `.current` but the description from `.hourly[0]`, so they can disagree.
+  ~~7-day icons/min-max PHP-only, alerts hourly, description from `.hourly[0]`~~ fixed by `forecast-refresh` (2026-12-26, below).
+  Date, day names and holiday markers are PHP-only but only change at midnight (reload at 00:06).
 - Wind (work item 5): speed shown in km/h (m/s x 3.6, 0 decimals), first painted by PHP. The weathervane re-reads `current/winddeg.txt` + `windspd.txt` every 5 min. Its wiggle
   period is max(0.5, 2 - speed[m/s] x 0.1) s, unchanged. Vane convention: the arrow points INTO the wind (the direction
   OWM `wind_deg` blows from, like a real weathervane); the glyph `c` in `fonts/arrows.ttf` points north at rotate(0).
@@ -190,6 +210,24 @@ CPU (total, % of one core): no flare 145.2 / 138.9 / 135.1; unmasked -3 141.2, -
 -> no measurable cost.
 Data fix: currently.json (call.sh) has a top-level `icon` and `weather` = description; flare.js read `weather.icon`,
 so rain/snow from the icon never fired. Now reads `icon`, and also the description (rain|drizzle|shower|thunder, snow|sleet).
+
+## Forecast refresh (branch `forecast-refresh`, deploy/forecast-refresh.sh, 2026-12-26)
+- 7-day forecast: `main.js updateSevenDay()` refreshes each day's icon + min/max from `daily/plusN.json` every 5 min
+  (PHP still paints first; names/dates/holiday markers stay until the 00:06 reload). `index.php` writes `data-date` on
+  each `.day-container`; a file is applied only if its `dt` is that day (guards midnight..00:06); missing/invalid file
+  keeps what's shown; temperatures truncated like PHP `intval()`.
+- `call.sh`: description from `.current.weather[0].description` (same source as the icon), fallback `hourly[0]`.
+  Before it came from `hourly[0]`: "Moderate rain" beside a broken-clouds icon (before shot).
+- Alerts: polled every 5 min (no-store). New/changed alert shows 60 s at once, an unchanged one again hourly, hides at
+  once when `alerts.txt` disappears.
+- Test tab data swap (timers 15 s in the test copy): swapped days applied; wrong-date, invalid-JSON and no-icon days
+  kept; alert shown / replaced / hidden; no JS errors.
+- Deploy (owner PASS, 339abec): call.sh run by the script, description "Broken clouds" == current.weather[0] (icon 04n);
+  data-date on 7 days; kiosk fetched the new main.js 17:52:16; heartbeat fps 24, throttled 0.
+  Before https://dashboard.blyzz.com/shots/20261226-172925-forecast-refresh-before.png
+  after https://dashboard.blyzz.com/shots/20261226-175228-forecast-refresh-after.png
+  test tab https://dashboard.blyzz.com/shots/20261226-173012-forecast-refresh-testtab-swapped.png ,
+  https://dashboard.blyzz.com/shots/20261226-173034-forecast-refresh-testtab-alert.png
 
 ## Bead/snow slopes (branch `bead-slope`, deploy/bead-slope.sh, 2026-12-26)
 - Owner saw a rain bead resting on the steep upper-left curve of the 6. Cause: the bead's slope came from the
