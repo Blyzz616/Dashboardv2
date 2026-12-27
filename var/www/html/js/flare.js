@@ -258,14 +258,15 @@
   //   into grains that leave along the slope (inelastic: only part of the speed, a short sideways spray, no bounce).
   //   Nothing stays in the air longer than AIR_MAX s.
   // Rain: a fraction of the drops that hit a digit become faint beads that slide along the top surface, drip off edges
-  //   and fall straight down; a digit change drops unsupported beads. Rain passes behind the units-of-seconds digit.
+  //   and fall straight down; a digit change drops unsupported beads. Slopes (beads and snow) come from the smoothed
+  //   outline (slopeOf); on surfaces steeper than the angle of repose beads keep sliding down and speed up, never rest. Rain passes behind the units-of-seconds digit.
   // Night shade: the page doesn't draw, but snow keeps landing (10 steps of 0.1 s per second, nothing drawn), so the caps
   //   are there when the shade lifts.
   // After the snow stops: caps stay (no melting); a 1-s idle check still sloughs a cap when its digit changes, and the
   //   loop runs only while chunks/grains/beads are moving. Above 0 C they melt (MELT, below).
   // On unless php/flare.local.json has "effects": { "clock": false } (or flare is off); white flakes come with it.
   // Test knobs (test mode only): temp=C (temperature for melt and frost), melt=K (melt xK), beads=2|3 (bead
-  //   variants), probe=1|N (every 20|N s: canvas size/scale + lit fraction of the last buffer rows; console + overlay),
+  //   variants), beaddebug=1 (rings: green resting, yellow moving, red sliding on steep), probe=1|N (every 20|N s: canvas size/scale + lit fraction of the last buffer rows; console + overlay),
   //   accel=N (snow build-up xN), prefill=1 (start with caps from simulated flake paths), seed=N (repeatable
   //   prefill/lumps/cuts), freeze=MS (stop all animation MS after a slough starts), clockdebug=1 (mask: red solid,
   //   blue counters, green snow-holding surfaces), white=0 (2x grey-blue flakes), shade=S (act as if the night shade
@@ -273,7 +274,7 @@
   const CFX_OK = mode !== 'off' && !(test && qs.get('clockfx') === '0');
   let CFX_ON = false;                                                   // set by refresh(): CFX_OK and the config switch
   const CELL = 4, GRAV = 1800, AIR_MAX = 3, REPOSE_TAN = Math.tan(37 * Math.PI / 180), EDGE = 5;
-  const BEAD = { p: 0.12, max: 60, r: 1.8, alpha: 0.34, life: 4, slideG: 900 };
+  const BEAD = { p: 0.12, max: 60, r: 1.8, alpha: 0.34, life: 4, slideG: 900, minSlide: 40 };   // minSlide: px/s on steep
   const BEAD_VARIANTS = { 2: { r: 2.1, alpha: 0.44 }, 3: { r: 2.4, alpha: 0.54 } };   // test: beads=2|3 (more visible)
   if (test && BEAD_VARIANTS[qs.get('beads')]) Object.assign(BEAD, BEAD_VARIANTS[qs.get('beads')]);
   // Melt: above 0 C caps shrink from the top and faster at their ends (no slough): a full CAP.max cap in about
@@ -293,7 +294,7 @@
   let grid = null, front = null, frctx = null, capLayer = null, capCtx = null, capsDirty = false, capsShown = false, capsVisible = false, capT = 0;
   let beads = [], chunks = [], grains = [], clockText = '', frozen = false, firstSlabT = 0;
   const cst = { masks: 0, capDraws: 0, frontMs: [], landed: 0, shed: 0, hits: 0, sloughs: 0, caught: 0, broke: 0, passed: 0,
-                maxAir: 0, nightSteps: 0 };
+                maxAir: 0, nightSteps: 0, restSteep: 0, restFlat: 0 };
 
   function readClockText() {
     const h = document.getElementById('hour'), m = document.getElementById('minute'), s = document.querySelector('.second');
@@ -324,7 +325,7 @@
     const cols = Math.ceil((x1 - x0) / CELL), rows = Math.ceil((y1 - y0) / CELL);
     const oc = document.createElement('canvas'); oc.width = cols; oc.height = rows;
     const c = oc.getContext('2d', { willReadFrequently: true });
-    const owner = new Int8Array(cols * rows).fill(-1), glyph = new Uint8Array(cols * rows);
+    const owner = new Int8Array(cols * rows).fill(-1), glyph = new Uint8Array(cols * rows), cov = new Uint8Array(cols * rows);
     chars.forEach((ch, i) => {
       if (ch.ch === ' ') return;
       c.clearRect(0, 0, cols, rows); c.save(); c.scale(1 / CELL, 1 / CELL);
@@ -334,6 +335,9 @@
       c.restore();
       const cl = Math.max(0, Math.floor((ch.x - x0) / CELL) - 1), cw = Math.min(cols - cl, Math.ceil(ch.w / CELL) + 2);
       const d = c.getImageData(cl, 0, cw, rows).data;
+      if (i !== UNITS_S) for (let p = 0; p < cw * rows; p++) {       // anti-aliased coverage, for smoothed slopes
+        const q = ((p / cw) | 0) * cols + cl + (p % cw), a = d[p * 4 + 3]; if (a > cov[q]) cov[q] = a;
+      }
       for (let r = 0; r < rows; r++) for (let k = 0; k < cw; k++) if (d[(r * cw + k) * 4 + 3] >= 110) {
         glyph[r * cols + cl + k] = 1;
         if (i !== UNITS_S) owner[r * cols + cl + k] = i;           // units of seconds: not in the mask
@@ -376,15 +380,34 @@
       }
       for (const e of D.ents) if (e.R && e.R.L !== e) e.R = null;     // keep links symmetric
       for (const e of D.ents) {                                    // glyph slope (rows per column, + = right side lower)
-        e.slope = e.L && e.R ? (e.R.r - e.L.r) / 2 : e.R ? e.R.r - e.r : e.L ? e.r - e.L.r : Infinity;
-        e.hold = Math.abs(e.slope) <= REPOSE_TAN;
+        const s = slopeOf(cov, cols, rows, e.col, e.r);          // smoothed outline, not the 4-px staircase
+        e.slope = s.dir === 0 ? (s.tan === Infinity ? Infinity : 0) : s.dir * s.tan;
+        e.hold = s.tan <= REPOSE_TAN;
         if (!e.hold) e.depth = 0;
       }
       return D;
     });
     cst.masks++;
-    return { x0, y0, cols, rows, owner, counter, digits, surfAt, yEnd: y0 + rows * CELL };
+    return { x0, y0, cols, rows, owner, counter, cov, digits, surfAt, yEnd: y0 + rows * CELL };
   }
+
+  // Surface slope from the glyph's anti-aliased coverage over a 5x5-cell (20 px) window around a surface cell: a smoothed
+  // outline, so a steep curve is steep (the 4-px cells alone make it a staircase of tiny flats). tan = |dy/dx| of the
+  // surface (0 flat, Infinity vertical); dir = downhill side (+1 right, -1 left, 0 none).
+  const SLOPE_W = [1, 4, 6, 4, 1];
+  function slopeOf(cov, cols, rows, col, r) {
+    let gx = 0, gy = 0;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const c = col + dx, rr = r + dy;
+      if (c < 0 || rr < 0 || c >= cols || rr >= rows) continue;
+      const w = SLOPE_W[dx + 2] * SLOPE_W[dy + 2] * cov[rr * cols + c];
+      gx += w * dx; gy += w * dy;
+    }
+    return { tan: gy > 1e-6 ? Math.abs(gx) / gy : Infinity, dir: gx > 0 ? -1 : gx < 0 ? 1 : 0 };
+  }
+  const slopeAt = (col, r) => slopeOf(grid.cov, grid.cols, grid.rows, col, r);
+  // next column while sliding: the surface nearest the bead's row, up to 8 rows lower (steep curves drop fast)
+  const surfaceFollow = (col, r) => { let best = null; for (let k = r - 2; k <= r + 8; k++) if (isSurf(col, k) && (best === null || Math.abs(k - r) < Math.abs(best - r))) best = k; return best; };
 
   const cellIdx = (x, y) => {
     const c = Math.floor((x - grid.x0) / CELL), r = Math.floor((y - grid.y0) / CELL);
@@ -670,17 +693,22 @@
         if (!landed) b.y = ny;
         continue;
       }
+      // slide along the smoothed surface: steeper than the angle of repose -> always moving downhill and speeding up
+      // (never resting); flatter -> may slow down and rest (flat tops, edges)
       const col = Math.floor((b.x - grid.x0) / CELL);
-      const rl = surfaceNear(col - 1, b.r), rr = surfaceNear(col + 1, b.r);
-      const grad = ((rr === null ? b.r + 3 : rr) - (rl === null ? b.r + 3 : rl)) / 2;    // rows per column, + = right is lower
-      b.vx += BEAD.slideG * grad / Math.sqrt(1 + grad * grad) * dt;
-      b.vx *= Math.exp(-(grad === 0 ? 6 : 1.5) * dt);
-      if (grad === 0) b.vx += (Math.random() - 0.5) * 30 * dt;
+      const s = slopeAt(col, b.r), steep = s.tan > REPOSE_TAN;
+      if (steep && s.dir === 0) { b.fall = true; b.vy = 0; b.vx = 0; continue; }
+      const sin = s.tan === Infinity ? 1 : s.tan / Math.sqrt(1 + s.tan * s.tan);
+      b.vx += s.dir * BEAD.slideG * sin * dt;
+      b.vx *= Math.exp(-(steep ? 0.4 : s.tan < 0.1 ? 6 : 1.5) * dt);
+      if (steep && b.vx * s.dir < BEAD.minSlide) b.vx = s.dir * BEAD.minSlide;
+      if (s.tan < 0.1) b.vx += (Math.random() - 0.5) * 30 * dt;
       b.x += b.vx * dt;
       const nc = Math.floor((b.x - grid.x0) / CELL);
-      if (nc !== col) { const rn = surfaceNear(nc, b.r); if (rn === null) { b.fall = true; b.vy = 0; b.vx = 0; continue; } b.r = rn; }
+      if (nc !== col) { const rn = surfaceFollow(nc, b.r); if (rn === null) { b.fall = true; b.vy = 0; b.vx = 0; continue; } b.r = rn; }
       b.y = grid.y0 + b.r * CELL;
-      if (Math.abs(b.vx) < 8) b.age += dt;
+      b.steep = steep;
+      if (Math.abs(b.vx) < 8) { if (steep) cst.restSteep++; else { cst.restFlat++; b.age += dt; } }
     }
     beads = beads.filter(b => b.age < BEAD.life && b.y - 20 < H);   // falling drips: streak up to 18 px above b.y
     // chunks and grains: hard timeout AIR_MAX s
@@ -761,6 +789,13 @@
         frctx.moveTo(b.x + BEAD.r, b.y - top - BEAD.r); frctx.arc(b.x, b.y - top - BEAD.r, BEAD.r, 0, 6.2832);   // sits on the edge, against the dark
       }
       frctx.fillStyle = `rgba(${RAIN.rgb},${BEAD.alpha})`; frctx.fill();
+      if (test && qs.get('beaddebug') === '1') {                  // ring: green = resting (flat), red = sliding on steep
+        frctx.lineWidth = 1.5;
+        for (const b of sliders) {
+          frctx.strokeStyle = b.steep ? 'rgba(255,60,60,0.95)' : Math.abs(b.vx) < 8 ? 'rgba(60,255,90,0.95)' : 'rgba(255,220,60,0.95)';
+          frctx.beginPath(); frctx.arc(b.x, b.y - top - BEAD.r, BEAD.r + 2.5, 0, 6.2832); frctx.stroke();
+        }
+      }
     }
     for (const ch of chunks) {
       if (ch.ghost) continue;
@@ -889,7 +924,8 @@
              drops: drops.length, flakes: flakes.length, leaves: leaves.length, res,
              cfx: CFX_ON ? { beads: beads.length, chunks: chunks.length, grains: grains.length, masks: cst.masks, capDraws: cst.capDraws,
                              hits: cst.hits, landed: cst.landed, shed: cst.shed, sloughs: cst.sloughs, caught: cst.caught, broke: cst.broke,
-                             passed: cst.passed, maxAir: cst.maxAir, nightSteps: cst.nightSteps, front_avg: cst.frontMs.reduce((a, b) => a + b, 0) / (cst.frontMs.length || 1),
+                             passed: cst.passed, maxAir: cst.maxAir, nightSteps: cst.nightSteps,
+                             restSteep: cst.restSteep, restFlat: cst.restFlat, front_avg: cst.frontMs.reduce((a, b) => a + b, 0) / (cst.frontMs.length || 1),
                              front_max: Math.max(0, ...cst.frontMs) } : undefined };
   }
 
