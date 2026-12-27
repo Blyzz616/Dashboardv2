@@ -1,5 +1,5 @@
 #!/bin/bash
-# Undo bead-slope.sh: re-install the PINNED pre-change files (BASE) by git show. sudo bash rollback-flare-fixes.sh
+# Undo bead-slope.sh: re-install the PINNED pre-change files (BASE) by git show. sudo bash rollback-bead-slope.sh
 set -euo pipefail
 SRC=$(cd "$(dirname "$0")/.." && pwd); BASE=df1d5fd
 [[ $EUID -eq 0 ]] || { echo "run with sudo"; exit 1; }
