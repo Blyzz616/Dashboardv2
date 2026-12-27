@@ -190,7 +190,7 @@ $moonPhaseImage = sprintf('img/moon/%02d.png',
           // today+N, a transparent placeholder where the icon goes, and "—" for the temperatures.
           function renderMissingDay($i) {
               $ts = strtotime("+$i day");
-              echo "<div class='day-container day-missing'>";
+              echo "<div class='day-container day-missing' data-date='" . date('Y-m-d', $ts) . "'>";
               echo "<div id='dayname-plus$i' class='dayname'>" . date('D', $ts) . "</div>";
               echo "<div id='daydate-plus$i' class='daydate'>" . date('M j', $ts) . holiday_markers(date('Y-m-d', $ts)) . "</div>";
               echo "<div id='condition-plus$i' class='condition'><img src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' width='32' height='32' alt=''></div>";
@@ -221,7 +221,7 @@ $moonPhaseImage = sprintf('img/moon/%02d.png',
                       $iconPath = "img/weather/icon/$icon.svg"; // Adjust path as per your setup
 
                       // Output HTML
-                      echo "<div class='day-container'>";
+                      echo "<div class='day-container' data-date='" . date('Y-m-d', $timestamp) . "'>";   // main.js refresh checks it
                       echo "<div id='dayname-plus$i' class='dayname'>$dayOfWeek</div>";
                       echo "<div id='daydate-plus$i' class='daydate'>$dayDate" . holiday_markers(date('Y-m-d', $timestamp)) . "</div>";
                       echo "<div id='condition-plus$i' class='condition'><img src='$iconPath' width='32' height='32'></div>";

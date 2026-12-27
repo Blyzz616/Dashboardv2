@@ -74,7 +74,8 @@ FILE_MOON_PHASE="/var/www/html/current/moon-phase.txt"
 
 # Renaming icon and Inserting weather
 sed -i 's/weather/icon/g' "$CUR_TEMP"
-CURRENT_WEATHER=$(jq '.hourly[0].weather[].description' "$FULL_FILE" | sed 's/"//g' | sed 's/.*/\u&/')
+# Description from the same source as the icon (.current.weather[0]); hourly[0] (the next hour) only if missing.
+CURRENT_WEATHER=$(jq -r '.current.weather[0].description // .hourly[0].weather[0].description // ""' "$FULL_FILE" | sed 's/"//g' | sed 's/.*/\u&/')
 sed -i "/gust/a \  \"weather\": \"$CURRENT_WEATHER\"," "$CUR_TEMP"
 jq -e . "$CUR_TEMP" >/dev/null 2>&1 && publish "$CURRENTLY_FILE" < "$CUR_TEMP" \
   || logger -t dashboard-call "built currently.json is not valid JSON; kept previous"
